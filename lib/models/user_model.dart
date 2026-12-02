@@ -11,12 +11,17 @@ class UserModel {
   final String role;
   final String? className;
 
-  factory UserModel.fromJson(Map<String, dynamic> json) => UserModel(
-    name: json['name'] as String,
-    username: json['username'] as String,
-    role: json['role'] as String,
-    className: json['className'] as String?,
-  );
+  factory UserModel.fromJson(Map<String, dynamic> json) {
+    final nameValue = json['nama'] ?? json['name'];
+    final classNameValue = json['className'] ?? json['kelas_id'];
+
+    return UserModel(
+      name: nameValue?.toString() ?? '',
+      username: json['username']?.toString() ?? '',
+      role: json['role']?.toString().toLowerCase() ?? '',
+      className: classNameValue?.toString(),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'name': name,

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/user_model.dart';
-import '../../services/akun_lokal_service.dart';
+import '../../services/login_service.dart';
 import '../../services/nama_profil_akun_service.dart';
 import '../../services/nama_profil_siswa_service.dart';
 import '../../theme/app_theme.dart';
@@ -19,21 +19,6 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  static const Map<String, _DemoAccount> _demoAccounts = {
-    'siswa': _DemoAccount(
-      password: '123456',
-      user: UserModel(name: 'Siswa PKL', username: 'siswa', role: 'siswa'),
-    ),
-    'guru': _DemoAccount(
-      password: 'guru123',
-      user: UserModel(name: 'Bapak/Ibu Guru', username: 'guru', role: 'guru'),
-    ),
-    'admin': _DemoAccount(
-      password: 'admin123',
-      user: UserModel(name: 'Admin PKL', username: 'admin', role: 'admin'),
-    ),
-  };
-
   final TextEditingController usernameController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
 
@@ -59,64 +44,45 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     setState(() => _isLoggingIn = true);
-    final demoAccount = _accountForUsername(username);
-    UserModel? registeredUser;
     try {
-      if (demoAccount == null) {
-        registeredUser = await AkunLokalService.autentikasi(
-          username: username,
-          password: password,
-        );
+      final user = await LoginService.login(
+        username: username,
+        password: password,
+      );
+      if (!mounted) return;
+
+      switch (user.role) {
+        case 'siswa':
+          NamaProfilSiswaService.nama.value = user.name;
+          NamaProfilSiswaService.username.value = user.username;
+        case 'guru':
+          NamaProfilAkunService.untukRole('guru').value = user.name;
+          NamaProfilAkunService.usernameUntukRole('guru').value = user.username;
+        case 'admin':
+          NamaProfilAkunService.untukRole('admin').value = user.name;
+          NamaProfilAkunService.usernameUntukRole('admin').value =
+              user.username;
       }
+
+      final dashboard = _dashboardForUser(user);
+      if (dashboard == null) {
+        _showLoginError('Dashboard untuk role ini belum tersedia');
+        return;
+      }
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute<void>(builder: (_) => dashboard),
+      );
     } on FormatException catch (error) {
       if (!mounted) return;
       _showLoginError(error.message);
-      return;
-    } on StateError catch (error) {
+    } catch (_) {
       if (!mounted) return;
-      _showLoginError(error.message);
-      return;
+      _showLoginError('Login gagal. Periksa respons server.');
     } finally {
       if (mounted) setState(() => _isLoggingIn = false);
     }
-    if (!mounted) return;
-
-    if (registeredUser != null) {
-      switch (registeredUser.role) {
-        case 'siswa':
-          NamaProfilSiswaService.nama.value = registeredUser.name;
-        case 'guru':
-        case 'admin':
-          NamaProfilAkunService.untukRole(registeredUser.role).value =
-              registeredUser.name;
-      }
-    }
-    final account =
-        demoAccount ??
-        (registeredUser == null
-            ? null
-            : _DemoAccount(password: password, user: registeredUser));
-    if (account == null || password != account.password) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Username atau password salah')),
-      );
-      return;
-    }
-
-    final dashboard = _dashboardForUser(account.user);
-    if (dashboard == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Dashboard untuk role ini belum tersedia'),
-        ),
-      );
-      return;
-    }
-
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute<void>(builder: (_) => dashboard),
-    );
   }
 
   void _showLoginError(String message) {
@@ -139,19 +105,6 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       );
     }
-  }
-
-  _DemoAccount? _accountForUsername(String username) {
-    if (username == NamaProfilSiswaService.username.value) {
-      return _demoAccounts['siswa'];
-    }
-    if (username == NamaProfilAkunService.usernameUntukRole('guru').value) {
-      return _demoAccounts['guru'];
-    }
-    if (username == NamaProfilAkunService.usernameUntukRole('admin').value) {
-      return _demoAccounts['admin'];
-    }
-    return null;
   }
 
   Widget? _dashboardForUser(UserModel user) {
@@ -329,11 +282,4 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
-}
-
-class _DemoAccount {
-  const _DemoAccount({required this.password, required this.user});
-
-  final String password;
-  final UserModel user;
 }

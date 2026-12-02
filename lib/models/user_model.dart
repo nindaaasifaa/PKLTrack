@@ -7,6 +7,7 @@ class UserModel {
     this.email,
     this.classId,
     this.className,
+    this.authToken,
   });
 
   final int? idUser;
@@ -16,6 +17,7 @@ class UserModel {
   final String role;
   final int? classId;
   final String? className;
+  final String? authToken;
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
     final nameValue = json['nama'] ?? json['name'];
@@ -28,6 +30,7 @@ class UserModel {
       role: json['role']?.toString().toLowerCase() ?? '',
       classId: _parseNullableInt(json['kelas_id'] ?? json['classId']),
       className: json['className']?.toString(),
+      authToken: json['access_token']?.toString(),
     );
   }
 

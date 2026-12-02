@@ -4,12 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/screens/auth/login_screen.dart';
+import 'package:flutter_application_1/services/api_config.dart';
 import 'package:flutter_application_1/services/akun_lokal_service.dart';
+
+import 'support/fake_pkltrack_api.dart';
 
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    ApiConfig.client = FakePklTrackApi().createClient();
   });
+  tearDown(ApiConfig.resetClient);
 
   test('akun guru dan siswa bisa didaftarkan dan dipakai masuk', () async {
     for (final role in ['guru', 'siswa']) {

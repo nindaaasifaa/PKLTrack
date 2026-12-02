@@ -1,29 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/user_model.dart';
+import 'api_config.dart';
 
 class LoginService {
   static const Duration timeout = Duration(seconds: 15);
-
-  static Uri get _endpoint {
-    final host = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-        ? '10.0.2.2'
-        : 'localhost';
-    return Uri.parse('http://$host/pkltrack_api/api/login.php');
-  }
 
   static Future<UserModel> login({
     required String username,
     required String password,
   }) async {
     try {
-      final response = await http
+      final response = await ApiConfig.client
           .post(
-            _endpoint,
+            ApiConfig.endpoint('api/login.php'),
             headers: const {
               'Accept': 'application/json',
               'Content-Type': 'application/x-www-form-urlencoded',
@@ -63,7 +56,9 @@ class LoginService {
         if (user.idUser == null ||
             user.name.isEmpty ||
             user.username.isEmpty ||
-            !const {'admin', 'guru', 'siswa'}.contains(user.role)) {
+            !const {'admin', 'guru', 'siswa'}.contains(user.role) ||
+            (user.role == 'admin' &&
+                (user.authToken == null || user.authToken!.isEmpty))) {
           throw const FormatException(
             'Data pengguna pada respons server tidak lengkap atau tidak valid.',
           );

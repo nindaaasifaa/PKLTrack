@@ -1,0 +1,221 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class FakePklTrackApi {
+  int _nextId = 4;
+  final Map<String, _FakeAccount> _accounts = {
+    'siswa': _FakeAccount(
+      id: 1,
+      name: 'Siswa',
+      username: 'siswa',
+      email: 'siswa@example.test',
+      password: '123456',
+      role: 'siswa',
+      classId: 1,
+    ),
+    'guru': _FakeAccount(
+      id: 2,
+      name: 'Guru',
+      username: 'guru',
+      email: 'guru@example.test',
+      password: 'guru123',
+      role: 'guru',
+    ),
+    'admin': _FakeAccount(
+      id: 3,
+      name: 'Admin PKL',
+      username: 'admin',
+      email: 'admin@example.test',
+      password: 'admin123',
+      role: 'admin',
+    ),
+  };
+
+  http.Client createClient() => MockClient(_handle);
+
+  Future<http.Response> _handle(http.Request request) async {
+    switch (request.url.path) {
+      case '/pkltrack_api/api/login.php':
+        return _login(request);
+      case '/pkltrack_api/api/register.php':
+        return _register(request);
+      case '/pkltrack_api/api/admin/classes.php':
+        if (!_isAdmin(request)) return _unauthorized();
+        return _success([
+          {'id_kelas': 1, 'nama': 'X RPL 1'},
+          {'id_kelas': 2, 'nama': 'XI RPL 1'},
+        ]);
+      case '/pkltrack_api/api/admin/users.php':
+        return _adminUsers(request);
+      default:
+        return _failure(404, 'Endpoint tidak ditemukan.');
+    }
+  }
+
+  http.Response _login(http.Request request) {
+    final body = request.bodyFields;
+    final username = body['username']?.trim().toLowerCase() ?? '';
+    final password = body['password'] ?? '';
+    final account = _accounts[username];
+    if (account == null || account.password != password) {
+      return _failure(401, 'Username atau password salah');
+    }
+
+    final data = account.toJson();
+    if (account.role == 'admin') {
+      data['access_token'] = 'fake-admin-token';
+    }
+    return _success(data);
+  }
+
+  http.Response _register(http.Request request) {
+    final body = request.bodyFields;
+    final role = body['role'] ?? '';
+    if (role != 'siswa' && role != 'guru') {
+      return _failure(403, 'Pendaftaran publik hanya untuk Siswa atau Guru.');
+    }
+    final username = body['username']?.trim() ?? '';
+    final email = body['email']?.trim().toLowerCase() ?? '';
+    if (_accounts.values.any(
+      (account) =>
+          account.username.toLowerCase() == username.toLowerCase() ||
+          account.email.toLowerCase() == email,
+    )) {
+      return _failure(409, 'Username atau email sudah digunakan.');
+    }
+
+    final account = _FakeAccount(
+      id: _nextId++,
+      name: body['nama']?.trim() ?? '',
+      username: username,
+      email: email,
+      password: body['password'] ?? '',
+      role: role,
+    );
+    _accounts[username.toLowerCase()] = account;
+    return _success(account.toJson()..remove('password'), statusCode: 201);
+  }
+
+  http.Response _adminUsers(http.Request request) {
+    if (!_isAdmin(request)) return _unauthorized();
+    switch (request.method) {
+      case 'GET':
+        return _success(
+          _accounts.values.map((account) => account.toJson()).toList(),
+        );
+      case 'POST':
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final account = _fromBody(body);
+        if (_isDuplicate(account)) {
+          return _failure(409, 'Username atau email sudah digunakan.');
+        }
+        account.id = _nextId++;
+        _accounts[account.username.toLowerCase()] = account;
+        return _success(account.toJson()..remove('password'), statusCode: 201);
+      case 'PATCH':
+        final id = int.tryParse(request.url.queryParameters['id_user'] ?? '');
+        final existing = _accountById(id);
+        if (existing == null) return _failure(404, 'Pengguna tidak ditemukan.');
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final updated = _fromBody(body);
+        updated.id = existing.id;
+        if (_isDuplicate(updated, exceptId: existing.id)) {
+          return _failure(409, 'Username atau email sudah digunakan.');
+        }
+        _accounts.remove(existing.username.toLowerCase());
+        _accounts[updated.username.toLowerCase()] = updated;
+        return _success(updated.toJson()..remove('password'));
+      case 'DELETE':
+        final id = int.tryParse(request.url.queryParameters['id_user'] ?? '');
+        final existing = _accountById(id);
+        if (existing == null) return _failure(404, 'Pengguna tidak ditemukan.');
+        _accounts.remove(existing.username.toLowerCase());
+        return _success(null);
+      default:
+        return _failure(405, 'Metode request tidak diizinkan.');
+    }
+  }
+
+  _FakeAccount _fromBody(Map<String, dynamic> body) => _FakeAccount(
+    id: 0,
+    name: body['nama']?.toString() ?? '',
+    username: body['username']?.toString() ?? '',
+    email: body['email']?.toString() ?? '',
+    password: body['password']?.toString() ?? '',
+    role: body['role']?.toString() ?? '',
+    classId: body['kelas_id'] as int?,
+  );
+
+  _FakeAccount? _accountById(int? id) {
+    for (final account in _accounts.values) {
+      if (account.id == id) return account;
+    }
+    return null;
+  }
+
+  bool _isDuplicate(_FakeAccount candidate, {int? exceptId}) =>
+      _accounts.values.any(
+        (account) =>
+            account.id != exceptId &&
+            (account.username.toLowerCase() ==
+                    candidate.username.toLowerCase() ||
+                account.email.toLowerCase() == candidate.email.toLowerCase()),
+      );
+
+  bool _isAdmin(http.Request request) => request.headers.entries.any(
+    (entry) =>
+        entry.key.toLowerCase() == 'authorization' &&
+        entry.value == 'Bearer fake-admin-token',
+  );
+
+  http.Response _unauthorized() => _failure(401, 'Token Admin diperlukan.');
+
+  http.Response _success(dynamic data, {int statusCode = 200}) => http.Response(
+    jsonEncode({'status': true, 'pesan': 'OK', 'data': data}),
+    statusCode,
+    headers: const {'content-type': 'application/json; charset=utf-8'},
+  );
+
+  http.Response _failure(int statusCode, String message) => http.Response(
+    jsonEncode({'status': false, 'pesan': message}),
+    statusCode,
+    headers: const {'content-type': 'application/json; charset=utf-8'},
+  );
+}
+
+class _FakeAccount {
+  _FakeAccount({
+    required this.id,
+    required this.name,
+    required this.username,
+    required this.email,
+    required this.password,
+    required this.role,
+    this.classId,
+  });
+
+  int id;
+  final String name;
+  final String username;
+  final String email;
+  final String password;
+  final String role;
+  final int? classId;
+
+  Map<String, dynamic> toJson() => {
+    'id_user': id,
+    'nama': name,
+    'username': username,
+    'email': email,
+    'role': role,
+    'kelas_id': classId,
+    'className': switch (classId) {
+      1 => 'X RPL 1',
+      2 => 'XI RPL 1',
+      _ => null,
+    },
+    'password': password,
+  };
+}

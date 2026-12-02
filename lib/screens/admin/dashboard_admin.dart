@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/user_model.dart';
 import '../../services/admin_data_service.dart';
+import '../../services/admin_user_service.dart';
 import '../../services/jurnal_service.dart';
 import '../../services/nama_profil_akun_service.dart';
 import '../../theme/app_theme.dart';
@@ -12,19 +13,42 @@ import 'laporan_admin.dart';
 import 'profil_admin.dart';
 import 'statistik_admin.dart';
 
-class DashboardAdmin extends StatelessWidget {
+class DashboardAdmin extends StatefulWidget {
   const DashboardAdmin({required this.user, super.key});
 
   final UserModel user;
 
+  @override
+  State<DashboardAdmin> createState() => _DashboardAdminState();
+}
+
+class _DashboardAdminState extends State<DashboardAdmin> {
   static const Color _blue = AppTheme.accent;
+  late final Future<List<UserModel>> _usersFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    final token = widget.user.authToken;
+    _usersFuture = token == null || token.isEmpty
+        ? Future.error(
+            const FormatException(
+              'Sesi Admin tidak tersedia. Silakan login kembali.',
+            ),
+          )
+        : AdminUserService.listUsers(token);
+  }
 
   @override
   Widget build(BuildContext context) {
     final summary = [
-      ('User', AdminDataService.users.length, Icons.people_outline),
-      ('Kelas', AdminDataService.kelas.length, Icons.class_outlined),
-      ('Jurnal', JurnalService.semuaJurnal.length, Icons.menu_book_outlined),
+      ('User', _userCountValue(), Icons.people_outline),
+      ('Kelas', Text('${AdminDataService.kelas.length}'), Icons.class_outlined),
+      (
+        'Jurnal',
+        Text('${JurnalService.semuaJurnal.length}'),
+        Icons.menu_book_outlined,
+      ),
     ];
 
     return Scaffold(
@@ -36,7 +60,7 @@ class DashboardAdmin extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: 'Profil',
-            onPressed: () => _open(context, ProfilAdmin(user: user)),
+            onPressed: () => _open(context, ProfilAdmin(user: widget.user)),
             icon: const Icon(Icons.person_outline),
           ),
         ],
@@ -45,7 +69,7 @@ class DashboardAdmin extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         children: [
           ValueListenableBuilder<String>(
-            valueListenable: NamaProfilAkunService.untukRole(user.role),
+            valueListenable: NamaProfilAkunService.untukRole(widget.user.role),
             builder: (context, name, _) => Text(
               'Halo, $name',
               style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
@@ -75,12 +99,12 @@ class DashboardAdmin extends StatelessWidget {
                         children: [
                           Icon(item.$3, color: _blue),
                           const SizedBox(height: 10),
-                          Text(
-                            '${item.$2}',
+                          DefaultTextStyle(
                             style: const TextStyle(
                               fontSize: 21,
                               fontWeight: FontWeight.bold,
                             ),
+                            child: item.$2,
                           ),
                           Text(
                             item.$1,
@@ -97,7 +121,7 @@ class DashboardAdmin extends StatelessWidget {
           _MenuRow(
             icon: Icons.people_outline,
             title: 'Kelola User',
-            onTap: () => _open(context, const KelolaUser()),
+            onTap: () => _openUserManagement(context),
           ),
           _MenuRow(
             icon: Icons.class_outlined,
@@ -122,7 +146,7 @@ class DashboardAdmin extends StatelessWidget {
           _MenuRow(
             icon: Icons.person_outline,
             title: 'Profil',
-            onTap: () => _open(context, ProfilAdmin(user: user)),
+            onTap: () => _open(context, ProfilAdmin(user: widget.user)),
           ),
           _MenuRow(
             icon: Icons.logout,
@@ -136,6 +160,41 @@ class DashboardAdmin extends StatelessWidget {
 
   void _open(BuildContext context, Widget page) {
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
+  }
+
+  Widget _userCountValue() => FutureBuilder<List<UserModel>>(
+    future: _usersFuture,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Tooltip(
+          message: snapshot.error.toString(),
+          child: Text(
+            '!',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        );
+      }
+      if (!snapshot.hasData) {
+        return const SizedBox.square(
+          dimension: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        );
+      }
+      return Text('${snapshot.data!.length}');
+    },
+  );
+
+  void _openUserManagement(BuildContext context) {
+    final token = widget.user.authToken;
+    if (token == null || token.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sesi Admin tidak tersedia. Silakan login kembali.'),
+        ),
+      );
+      return;
+    }
+    _open(context, KelolaUser(adminToken: token));
   }
 }
 

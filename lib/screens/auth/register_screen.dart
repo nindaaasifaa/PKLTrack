@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../services/akun_lokal_service.dart';
+import '../../services/registration_service.dart';
 import '../../theme/app_theme.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -36,8 +36,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     setState(() => _isSaving = true);
     try {
-      await AkunLokalService.daftar(
-        nama: _nameController.text,
+      await RegistrationService.register(
+        name: _nameController.text,
         username: _usernameController.text,
         email: _emailController.text,
         password: _passwordController.text,

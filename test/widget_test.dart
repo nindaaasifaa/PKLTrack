@@ -9,9 +9,17 @@ import 'package:flutter_application_1/services/foto_profil_guru_service.dart';
 import 'package:flutter_application_1/services/foto_profil_siswa_service.dart';
 import 'package:flutter_application_1/screens/guru/validasi_jurnal.dart';
 import 'package:flutter_application_1/screens/siswa/tambah_jurnal.dart';
+import 'package:flutter_application_1/services/api_config.dart';
 import 'package:flutter_application_1/services/jadwal_pkl_service.dart';
 
+import 'support/fake_pkltrack_api.dart';
+
 void main() {
+  setUp(() {
+    ApiConfig.client = FakePklTrackApi().createClient();
+  });
+  tearDown(ApiConfig.resetClient);
+
   test('jadwal pengisian berlaku Senin sampai Jumat', () {
     expect(JadwalPklService.isHariWajib(DateTime(2026, 10, 5)), isTrue);
     expect(JadwalPklService.isHariWajib(DateTime(2026, 10, 9)), isTrue);

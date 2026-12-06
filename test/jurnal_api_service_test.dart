@@ -1,0 +1,88 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_application_1/services/api_config.dart';
+import 'package:flutter_application_1/services/jurnal_api_service.dart';
+
+import 'support/fake_pkltrack_api.dart';
+
+void main() {
+  setUp(() {
+    ApiConfig.client = FakePklTrackApi().createClient();
+  });
+  tearDown(ApiConfig.resetClient);
+
+  test('siswa hanya dapat memuat jurnal miliknya dari API', () async {
+    final journals = await JurnalApiService.listJournals(
+      token: 'fake-siswa-token',
+    );
+
+    expect(journals, hasLength(1));
+    expect(journals.single.studentName, 'Siswa RPL 1');
+    expect(journals.single.className, 'RPL');
+    expect(journals.single.status, 'Pending');
+  });
+
+  test('guru dapat memuat jurnal siswa untuk pemeriksaan', () async {
+    final journals = await JurnalApiService.listJournals(
+      token: 'fake-guru-token',
+    );
+
+    expect(journals, hasLength(3));
+    expect(
+      journals.map((journal) => journal.activity),
+      contains('Membantu pemeriksaan perangkat komputer'),
+    );
+  });
+
+  test(
+    'pembuatan jurnal mengirim kelas dan foto melalui multipart API',
+    () async {
+      final journal = await JurnalApiService.createJournal(
+        token: 'fake-siswa-token',
+        date: DateTime(2026, 12, 6),
+        activity: 'Jurnal dari API',
+        classId: 1,
+        photoBytes: Uint8List.fromList([1, 2, 3, 4]),
+        photoName: 'dokumentasi.png',
+      );
+
+      expect(journal.status, 'Pending');
+      expect(journal.className, 'RPL');
+      expect(journal.imagePath, contains('/uploads/jurnal/jurnal-uji.jpg'));
+
+      final refreshed = await JurnalApiService.listJournals(
+        token: 'fake-siswa-token',
+      );
+      expect(refreshed.first.activity, 'Jurnal dari API');
+    },
+  );
+
+  test(
+    'foto kosong atau di atas batas ukuran ditolak sebelum request',
+    () async {
+      await expectLater(
+        JurnalApiService.createJournal(
+          token: 'fake-siswa-token',
+          date: DateTime(2026, 12, 6),
+          activity: 'Kegiatan',
+          classId: 1,
+          photoBytes: Uint8List(0),
+          photoName: 'empty.jpg',
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      await expectLater(
+        JurnalApiService.createJournal(
+          token: 'fake-siswa-token',
+          date: DateTime(2026, 12, 6),
+          activity: 'Kegiatan',
+          classId: 1,
+          photoBytes: Uint8List(JurnalApiService.maxPhotoBytes + 1),
+          photoName: 'large.jpg',
+        ),
+        throwsA(isA<FormatException>()),
+      );
+    },
+  );
+}

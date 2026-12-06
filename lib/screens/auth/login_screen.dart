@@ -110,7 +110,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget? _dashboardForUser(UserModel user) {
     switch (user.role) {
       case 'siswa':
-        return const DashboardSiswa();
+        return DashboardSiswa(user: user);
       case 'guru':
         return DashboardGuru(user: user);
       case 'admin':

@@ -5,6 +5,42 @@ import 'package:http/testing.dart';
 
 class FakePklTrackApi {
   int _nextId = 4;
+  int _nextJournalId = 10;
+  final List<Map<String, dynamic>> _journals = [
+    {
+      'id_jurnal': 1,
+      'id_user': 1,
+      'tanggal': '2026-09-30',
+      'kegiatan': 'Membantu pemeriksaan perangkat komputer',
+      'foto': null,
+      'status': 'pending',
+      'studentName': 'Siswa RPL 1',
+      'kelas_id': 1,
+      'className': 'RPL',
+    },
+    {
+      'id_jurnal': 2,
+      'id_user': 5,
+      'tanggal': '2026-09-29',
+      'kegiatan': 'Merapikan dokumentasi kegiatan kantor',
+      'foto': null,
+      'status': 'disetujui',
+      'studentName': 'Siswa RPL 2',
+      'kelas_id': 1,
+      'className': 'RPL',
+    },
+    {
+      'id_jurnal': 3,
+      'id_user': 6,
+      'tanggal': '2026-09-28',
+      'kegiatan': 'Mempelajari prosedur pelayanan pelanggan',
+      'foto': null,
+      'status': 'ditolak',
+      'studentName': 'Siswa TKJ 1',
+      'kelas_id': 2,
+      'className': 'TKJ',
+    },
+  ];
   final Map<String, _FakeAccount> _accounts = {
     'siswa': _FakeAccount(
       id: 1,
@@ -14,6 +50,7 @@ class FakePklTrackApi {
       password: '123456',
       role: 'siswa',
       classId: 1,
+      className: 'RPL',
     ),
     'guru': _FakeAccount(
       id: 2,
@@ -41,6 +78,8 @@ class FakePklTrackApi {
         return _login(request);
       case '/pkltrack_api/api/register.php':
         return _register(request);
+      case '/pkltrack_api/api/jurnal.php':
+        return _journalsApi(request);
       case '/pkltrack_api/api/admin/classes.php':
         if (!_isAdmin(request)) return _unauthorized();
         return _success([
@@ -64,10 +103,50 @@ class FakePklTrackApi {
     }
 
     final data = account.toJson();
-    if (account.role == 'admin') {
-      data['access_token'] = 'fake-admin-token';
-    }
+    data['access_token'] = 'fake-${account.role}-token';
     return _success(data);
+  }
+
+  http.Response _journalsApi(http.Request request) {
+    final token = request.headers['authorization'];
+    final role = switch (token) {
+      'Bearer fake-siswa-token' => 'siswa',
+      'Bearer fake-guru-token' => 'guru',
+      'Bearer fake-admin-token' => 'admin',
+      _ => null,
+    };
+    if (role == null) return _unauthorized();
+
+    if (request.method == 'GET') {
+      final journals = role == 'siswa'
+          ? _journals.where((journal) => journal['id_user'] == 1).toList()
+          : _journals;
+      return _success(journals);
+    }
+
+    if (request.method != 'POST' || role != 'siswa') {
+      return _failure(403, 'Akses jurnal tidak diizinkan.');
+    }
+    if (!request.headers['content-type']!.startsWith('multipart/form-data;')) {
+      return _failure(400, 'Request harus multipart/form-data.');
+    }
+    if (!request.body.contains('name="foto"') ||
+        !request.body.contains('name="kelas_id"')) {
+      return _failure(400, 'Data multipart jurnal tidak lengkap.');
+    }
+    final created = {
+      'id_jurnal': _nextJournalId++,
+      'id_user': 1,
+      'tanggal': '2026-12-06',
+      'kegiatan': 'Jurnal dari API',
+      'foto': 'jurnal-uji.jpg',
+      'status': 'pending',
+      'studentName': 'Siswa',
+      'kelas_id': 1,
+      'className': 'RPL',
+    };
+    _journals.insert(0, created);
+    return _success(created, statusCode: 201);
   }
 
   http.Response _register(http.Request request) {
@@ -194,6 +273,7 @@ class _FakeAccount {
     required this.password,
     required this.role,
     this.classId,
+    this.className,
   });
 
   int id;
@@ -203,6 +283,7 @@ class _FakeAccount {
   final String password;
   final String role;
   final int? classId;
+  final String? className;
 
   Map<String, dynamic> toJson() => {
     'id_user': id,
@@ -211,11 +292,7 @@ class _FakeAccount {
     'email': email,
     'role': role,
     'kelas_id': classId,
-    'className': switch (classId) {
-      1 => 'X RPL 1',
-      2 => 'XI RPL 1',
-      _ => null,
-    },
+    'className': className,
     'password': password,
   };
 }

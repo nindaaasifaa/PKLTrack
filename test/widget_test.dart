@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_application_1/main.dart';
 import 'package:flutter_application_1/models/jurnal_model.dart';
+import 'package:flutter_application_1/models/user_model.dart';
 import 'package:flutter_application_1/services/foto_profil_guru_service.dart';
 import 'package:flutter_application_1/services/foto_profil_siswa_service.dart';
 import 'package:flutter_application_1/screens/guru/validasi_jurnal.dart';
@@ -67,23 +68,28 @@ void main() {
     expect(JadwalPklService.parseTanggalJurnal('31 Februari 2026'), isNull);
   });
 
-  testWidgets('form jurnal memungkinkan siswa memilih kelas', (
+  testWidgets('form jurnal menampilkan kelas yang tercatat pada akun siswa', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: TambahJurnal()));
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TambahJurnal(
+          user: UserModel(
+            idUser: 1,
+            name: 'Siswa',
+            username: 'siswa',
+            role: 'siswa',
+            classId: 1,
+            className: 'RPL',
+            authToken: 'fake-siswa-token',
+          ),
+        ),
+      ),
+    );
 
-    final classDropdown = find.byType(DropdownButtonFormField<String>);
+    final classDropdown = find.byType(DropdownButtonFormField<int>);
     expect(classDropdown, findsOneWidget);
-    expect(find.text('Pilih kelas'), findsOneWidget);
-
-    await tester.tap(classDropdown);
-    await tester.pumpAndSettle();
     expect(find.text('RPL'), findsOneWidget);
-    expect(find.text('TKJ'), findsOneWidget);
-
-    await tester.tap(find.text('TKJ').last);
-    await tester.pumpAndSettle();
-    expect(find.text('TKJ'), findsOneWidget);
   });
 
   testWidgets('aplikasi dimulai pada halaman login', (

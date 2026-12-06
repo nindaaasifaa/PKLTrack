@@ -57,8 +57,8 @@ class LoginService {
             user.name.isEmpty ||
             user.username.isEmpty ||
             !const {'admin', 'guru', 'siswa'}.contains(user.role) ||
-            (user.role == 'admin' &&
-                (user.authToken == null || user.authToken!.isEmpty))) {
+            user.authToken == null ||
+            user.authToken!.isEmpty) {
           throw const FormatException(
             'Data pengguna pada respons server tidak lengkap atau tidak valid.',
           );

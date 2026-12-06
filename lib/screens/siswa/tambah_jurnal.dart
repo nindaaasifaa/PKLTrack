@@ -3,14 +3,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../models/jurnal_model.dart';
-import '../../services/admin_data_service.dart';
+import '../../models/user_model.dart';
 import '../../services/jurnal_service.dart';
-import '../../services/nama_profil_siswa_service.dart';
 import '../../theme/app_theme.dart';
 
 class TambahJurnal extends StatefulWidget {
-  const TambahJurnal({super.key});
+  const TambahJurnal({required this.user, super.key});
+
+  final UserModel user;
 
   @override
   State<TambahJurnal> createState() => _TambahJurnalState();
@@ -36,11 +36,20 @@ class _TambahJurnalState extends State<TambahJurnal> {
   final _activityController = TextEditingController();
   final _imagePicker = ImagePicker();
   DateTime? _selectedDate;
-  String? _selectedClass;
+  int? _selectedClassId;
   XFile? _selectedImage;
   Uint8List? _selectedImageBytes;
   bool _isPickingImage = false;
   bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedClassId =
+        widget.user.classId != null && widget.user.className != null
+        ? widget.user.classId
+        : null;
+  }
 
   @override
   void dispose() {
@@ -152,28 +161,30 @@ class _TambahJurnalState extends State<TambahJurnal> {
   }
 
   Widget _buildClassField() {
-    final classes = AdminDataService.kelas;
+    final classId = widget.user.classId;
+    final className = widget.user.className;
     return _FormSection(
       title: 'Kelas',
-      child: DropdownButtonFormField<String>(
-        initialValue: _selectedClass,
+      child: DropdownButtonFormField<int>(
+        initialValue: _selectedClassId,
         isExpanded: true,
         decoration: InputDecoration(
           hintText: 'Pilih kelas',
+          enabled: classId != null && className != null,
+          helperText: classId == null || className == null
+              ? 'Kelas akun belum ditetapkan. Hubungi Admin.'
+              : null,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 14,
             vertical: 15,
           ),
         ),
-        items: classes
-            .map(
-              (className) =>
-                  DropdownMenuItem(value: className, child: Text(className)),
-            )
-            .toList(),
+        items: classId == null || className == null
+            ? const []
+            : [DropdownMenuItem(value: classId, child: Text(className))],
         validator: (value) => value == null ? 'Kelas wajib dipilih.' : null,
-        onChanged: (value) => setState(() => _selectedClass = value),
+        onChanged: (value) => setState(() => _selectedClassId = value),
       ),
     );
   }
@@ -282,26 +293,42 @@ class _TambahJurnalState extends State<TambahJurnal> {
   Future<void> _saveJournal() async {
     final isValid = _formKey.currentState?.validate() ?? false;
     if (!isValid) return;
+    final token = widget.user.authToken;
+    final classId = _selectedClassId;
+    final photo = _selectedImage;
+    final photoBytes = _selectedImageBytes;
+    if (token == null || token.isEmpty) {
+      _showSaveError('Sesi login tidak tersedia. Silakan login kembali.');
+      return;
+    }
+    if (classId == null ||
+        widget.user.classId != classId ||
+        photo == null ||
+        photoBytes == null) {
+      _showSaveError('Data jurnal belum lengkap. Periksa kelas dan foto.');
+      return;
+    }
 
     setState(() => _isSaving = true);
     try {
-      await JurnalService.tambahJurnal(
-        JurnalModel(
-          date: _formatDate(_selectedDate!),
-          activity: _activityController.text.trim(),
-          status: 'Pending',
-          studentName: NamaProfilSiswaService.nama.value,
-          className: _selectedClass!,
-          imagePath: _selectedImage?.path,
-          imageBytes: _selectedImageBytes,
-        ),
+      await JurnalService.simpanKeApi(
+        token: token,
+        date: _selectedDate ?? DateTime.now(),
+        activity: _activityController.text,
+        classId: classId,
+        photoBytes: photoBytes,
+        photoName: photo.name,
       );
-    } catch (error) {
+    } on FormatException catch (error) {
       if (mounted) {
         setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Jurnal gagal disimpan: $error')),
-        );
+        _showSaveError(error.message);
+      }
+      return;
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        _showSaveError('Jurnal gagal disimpan. Periksa koneksi server.');
       }
       return;
     }
@@ -312,6 +339,12 @@ class _TambahJurnalState extends State<TambahJurnal> {
     ).showSnackBar(const SnackBar(content: Text('Jurnal berhasil disimpan')));
     await Future<void>.delayed(const Duration(milliseconds: 900));
     if (mounted) Navigator.pop(context, true);
+  }
+
+  void _showSaveError(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Jurnal gagal disimpan: $message')));
   }
 
   String _formatDate(DateTime date) =>

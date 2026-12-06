@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../models/jurnal_model.dart';
+import '../../models/user_model.dart';
 import '../../services/jadwal_pkl_service.dart';
 import '../../services/foto_profil_siswa_service.dart';
 import '../../services/jurnal_service.dart';
@@ -13,7 +14,9 @@ import 'riwayat_jurnal.dart';
 import 'tambah_jurnal.dart';
 
 class DashboardSiswa extends StatefulWidget {
-  const DashboardSiswa({super.key});
+  const DashboardSiswa({required this.user, super.key});
+
+  final UserModel user;
 
   @override
   State<DashboardSiswa> createState() => _DashboardSiswaState();
@@ -25,7 +28,32 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
   @override
   void initState() {
     super.initState();
-    _jurnals = JurnalService.semuaJurnal;
+    _jurnals = const [];
+    JurnalService.clearCache();
+    _loadJournals();
+  }
+
+  Future<void> _loadJournals() async {
+    final token = widget.user.authToken;
+    if (token == null || token.isEmpty) {
+      _showJournalLoadError(
+        'Sesi login tidak tersedia. Silakan login kembali.',
+      );
+      return;
+    }
+
+    try {
+      final journals = await JurnalService.muatDariApi(token: token);
+      if (mounted) setState(() => _jurnals = journals);
+    } on FormatException catch (error) {
+      _showJournalLoadError(error.message);
+    }
+  }
+
+  void _showJournalLoadError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Jurnal gagal dimuat: $message')));
   }
 
   @override
@@ -346,7 +374,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
   Future<void> _openAddJournal(BuildContext context) async {
     final wasSaved = await Navigator.push<bool>(
       context,
-      MaterialPageRoute<bool>(builder: (_) => const TambahJurnal()),
+      MaterialPageRoute<bool>(builder: (_) => TambahJurnal(user: widget.user)),
     );
     if (wasSaved == true && mounted) {
       setState(() => _jurnals = JurnalService.semuaJurnal);
@@ -356,7 +384,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
   void _openHistory(BuildContext context) {
     Navigator.push(
       context,
-      MaterialPageRoute<void>(builder: (_) => const RiwayatJurnal()),
+      MaterialPageRoute<void>(builder: (_) => RiwayatJurnal(user: widget.user)),
     );
   }
 }

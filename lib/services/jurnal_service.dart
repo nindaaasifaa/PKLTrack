@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/jurnal_model.dart';
+import 'jurnal_api_service.dart';
 
 class JurnalService {
   JurnalService._();
@@ -33,6 +35,38 @@ class JurnalService {
   ];
 
   static List<JurnalModel> get semuaJurnal => List.unmodifiable(_jurnals);
+
+  static void clearCache() {
+    _jurnals.clear();
+  }
+
+  static Future<List<JurnalModel>> muatDariApi({required String token}) async {
+    final journals = await JurnalApiService.listJournals(token: token);
+    _jurnals
+      ..clear()
+      ..addAll(journals);
+    return semuaJurnal;
+  }
+
+  static Future<JurnalModel> simpanKeApi({
+    required String token,
+    required DateTime date,
+    required String activity,
+    required int classId,
+    required Uint8List photoBytes,
+    required String photoName,
+  }) async {
+    final journal = await JurnalApiService.createJournal(
+      token: token,
+      date: date,
+      activity: activity,
+      classId: classId,
+      photoBytes: photoBytes,
+      photoName: photoName,
+    );
+    _jurnals.insert(0, journal);
+    return journal;
+  }
 
   static Future<void> initialize() async {
     final preferences = await SharedPreferences.getInstance();

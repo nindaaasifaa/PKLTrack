@@ -172,7 +172,7 @@ class _ValidasiJurnalState extends State<ValidasiJurnal> {
       );
     }
 
-    if (kIsWeb) {
+    if (kIsWeb || imagePath.startsWith('http')) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: Image.network(

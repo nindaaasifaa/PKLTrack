@@ -42,8 +42,33 @@ class _DashboardGuruState extends State<DashboardGuru> {
   @override
   void initState() {
     super.initState();
-    _jurnals = JurnalService.semuaJurnal;
+    _jurnals = const [];
+    JurnalService.clearCache();
     _searchController = TextEditingController();
+    _loadJournals();
+  }
+
+  Future<void> _loadJournals() async {
+    final token = widget.user.authToken;
+    if (token == null || token.isEmpty) {
+      _showJournalLoadError(
+        'Sesi login tidak tersedia. Silakan login kembali.',
+      );
+      return;
+    }
+
+    try {
+      final journals = await JurnalService.muatDariApi(token: token);
+      if (mounted) setState(() => _jurnals = journals);
+    } on FormatException catch (error) {
+      _showJournalLoadError(error.message);
+    }
+  }
+
+  void _showJournalLoadError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Jurnal gagal dimuat: $message')));
   }
 
   @override
@@ -169,8 +194,9 @@ class _DashboardGuruState extends State<DashboardGuru> {
           padding: const EdgeInsets.all(20),
           children: [
             ValueListenableBuilder<String>(
-              valueListenable:
-                  NamaProfilAkunService.untukRole(widget.user.role),
+              valueListenable: NamaProfilAkunService.untukRole(
+                widget.user.role,
+              ),
               builder: (context, name, _) => Text(
                 'Halo, $name!',
                 style: const TextStyle(

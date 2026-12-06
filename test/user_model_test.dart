@@ -10,6 +10,7 @@ void main() {
       'email': 'siswa@example.test',
       'role': 'siswa',
       'kelas_id': 7,
+      'access_token': 'transient-admin-token',
       'password': 'must-not-be-retained',
     });
 
@@ -20,6 +21,7 @@ void main() {
     expect(user.role, 'siswa');
     expect(user.classId, 7);
     expect(user.toJson(), isNot(contains('password')));
+    expect(user.toJson(), isNot(contains('access_token')));
   });
 
   test('accepts a nullable class ID from the PHP response', () {

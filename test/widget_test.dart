@@ -164,7 +164,7 @@ void main() {
     expect(find.text('Profil Siswa'), findsOneWidget);
     expect(find.byTooltip('Tambah foto profil'), findsOneWidget);
 
-    await tester.tap(find.text('Logout'));
+    await tester.tap(find.text('Keluar dari akun'));
     await tester.pumpAndSettle();
     expect(find.text('Apakah Anda yakin ingin keluar?'), findsOneWidget);
 
@@ -172,7 +172,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Profil Siswa'), findsOneWidget);
 
-    await tester.tap(find.text('Logout'));
+    await tester.tap(find.text('Keluar dari akun'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Logout'));
     await tester.pumpAndSettle();
@@ -530,7 +530,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Profil'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Logout'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Keluar dari akun'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Logout'));
     await tester.pumpAndSettle();
@@ -562,7 +562,7 @@ void main() {
     await tester.tap(find.text('Jumlah Guru'));
     await tester.pumpAndSettle();
     expect(find.text('Daftar Guru'), findsOneWidget);
-    expect(find.text('Bapak/Ibu Guru'), findsOneWidget);
+    expect(find.text('Guru'), findsOneWidget);
     await tester.tap(find.byTooltip('Tutup'));
     await tester.pumpAndSettle();
 
@@ -633,13 +633,13 @@ void main() {
     await tester.tap(find.byTooltip('Profil Guru'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Bapak/Ibu Guru'), findsOneWidget);
+    expect(find.text('Guru'), findsOneWidget);
     expect(find.text('Username'), findsOneWidget);
     expect(find.text('guru'), findsOneWidget);
     expect(find.text('Akun Guru'), findsOneWidget);
     expect(find.text('Role'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Logout'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Keluar dari akun'));
     await tester.pumpAndSettle();
     expect(find.text('Apakah Anda yakin ingin keluar?'), findsOneWidget);
 
@@ -647,7 +647,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Profil Guru'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Logout'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Keluar dari akun'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Logout'));
     await tester.pumpAndSettle();

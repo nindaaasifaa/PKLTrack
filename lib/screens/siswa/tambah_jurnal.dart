@@ -1,9 +1,9 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../models/user_model.dart';
+import '../../services/jurnal_api_service.dart';
 import '../../services/jurnal_service.dart';
 import '../../theme/app_theme.dart';
 
@@ -35,7 +35,8 @@ class _TambahJurnalState extends State<TambahJurnal> {
   final _formKey = GlobalKey<FormState>();
   final _activityController = TextEditingController();
   final _imagePicker = ImagePicker();
-  DateTime? _selectedDate;
+  late final Future<List<JurnalClassOption>> _classesFuture;
+  DateTime? _selectedDate = DateTime.now();
   int? _selectedClassId;
   XFile? _selectedImage;
   Uint8List? _selectedImageBytes;
@@ -45,10 +46,15 @@ class _TambahJurnalState extends State<TambahJurnal> {
   @override
   void initState() {
     super.initState();
-    _selectedClassId =
-        widget.user.classId != null && widget.user.className != null
-        ? widget.user.classId
-        : null;
+    _selectedClassId = widget.user.classId;
+    final token = widget.user.authToken;
+    _classesFuture = token == null || token.isEmpty
+        ? Future.error(
+            const FormatException(
+              'Sesi login tidak tersedia. Silakan login kembali.',
+            ),
+          )
+        : JurnalApiService.listClasses(token: token);
   }
 
   @override
@@ -84,7 +90,17 @@ class _TambahJurnalState extends State<TambahJurnal> {
                 height: 52,
                 child: ElevatedButton.icon(
                   onPressed: _isSaving ? null : _saveJournal,
-                  icon: const Icon(Icons.save_outlined),
+                  icon: _isSaving
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation(
+                              AppTheme.onPrimary,
+                            ),
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined),
                   label: const Text('Simpan Jurnal'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primary,
@@ -104,6 +120,7 @@ class _TambahJurnalState extends State<TambahJurnal> {
 
   Widget _buildDateField() {
     return FormField<DateTime>(
+      initialValue: _selectedDate,
       validator: (value) =>
           value == null ? 'Tanggal kegiatan wajib dipilih.' : null,
       builder: (field) => _FormSection(
@@ -161,30 +178,67 @@ class _TambahJurnalState extends State<TambahJurnal> {
   }
 
   Widget _buildClassField() {
-    final classId = widget.user.classId;
-    final className = widget.user.className;
     return _FormSection(
       title: 'Kelas',
-      child: DropdownButtonFormField<int>(
-        initialValue: _selectedClassId,
-        isExpanded: true,
-        decoration: InputDecoration(
-          hintText: 'Pilih kelas',
-          enabled: classId != null && className != null,
-          helperText: classId == null || className == null
+      child: FutureBuilder<List<JurnalClassOption>>(
+        future: _classesFuture,
+        builder: (context, snapshot) {
+          final classes = snapshot.data ?? const <JurnalClassOption>[];
+          final isLoading = snapshot.connectionState != ConnectionState.done;
+          final hasClasses = classes.isNotEmpty;
+          final selectedClassId =
+              classes.any((classOption) => classOption.id == _selectedClassId)
+              ? _selectedClassId
+              : null;
+          final helperText = snapshot.hasError
+              ? 'Daftar kelas tidak dapat dimuat. Periksa koneksi server.'
+              : !isLoading && !hasClasses
               ? 'Kelas akun belum ditetapkan. Hubungi Admin.'
-              : null,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 15,
-          ),
-        ),
-        items: classId == null || className == null
-            ? const []
-            : [DropdownMenuItem(value: classId, child: Text(className))],
-        validator: (value) => value == null ? 'Kelas wajib dipilih.' : null,
-        onChanged: (value) => setState(() => _selectedClassId = value),
+              : null;
+
+          return DropdownButtonFormField<int>(
+            key: ValueKey<int?>(selectedClassId),
+            initialValue: selectedClassId,
+            isExpanded: true,
+            decoration: InputDecoration(
+              hintText: isLoading ? 'Memuat kelas...' : 'Pilih kelas',
+              enabled: !isLoading && hasClasses,
+              helperText: helperText,
+              suffixIcon: isLoading
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : null,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 15,
+              ),
+            ),
+            items: classes
+                .map(
+                  (classOption) => DropdownMenuItem(
+                    value: classOption.id,
+                    child: Text(classOption.name),
+                  ),
+                )
+                .toList(growable: false),
+            validator: (value) => snapshot.hasError
+                ? 'Daftar kelas gagal dimuat.'
+                : value == null
+                ? 'Kelas wajib dipilih.'
+                : null,
+            onChanged: isLoading || !hasClasses
+                ? null
+                : (value) => setState(() => _selectedClassId = value),
+          );
+        },
       ),
     );
   }
@@ -292,19 +346,32 @@ class _TambahJurnalState extends State<TambahJurnal> {
 
   Future<void> _saveJournal() async {
     final isValid = _formKey.currentState?.validate() ?? false;
-    if (!isValid) return;
+    if (!isValid) {
+      if (kDebugMode) {
+        debugPrint(
+          '[PKLTrack journal] Save blocked by form validation; '
+          'check required fields.',
+        );
+      }
+      return;
+    }
     final token = widget.user.authToken;
     final classId = _selectedClassId;
     final photo = _selectedImage;
     final photoBytes = _selectedImageBytes;
     if (token == null || token.isEmpty) {
+      if (kDebugMode) {
+        debugPrint('[PKLTrack journal] Save blocked: auth token is missing.');
+      }
       _showSaveError('Sesi login tidak tersedia. Silakan login kembali.');
       return;
     }
-    if (classId == null ||
-        widget.user.classId != classId ||
-        photo == null ||
-        photoBytes == null) {
+    if (classId == null || photo == null || photoBytes == null) {
+      if (kDebugMode) {
+        debugPrint(
+          '[PKLTrack journal] Save blocked: class or photo is missing.',
+        );
+      }
       _showSaveError('Data jurnal belum lengkap. Periksa kelas dan foto.');
       return;
     }
@@ -321,12 +388,21 @@ class _TambahJurnalState extends State<TambahJurnal> {
       );
     } on FormatException catch (error) {
       if (mounted) {
+        if (kDebugMode) {
+          debugPrint('[PKLTrack journal] Save failed: ${error.message}');
+        }
         setState(() => _isSaving = false);
         _showSaveError(error.message);
       }
       return;
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
+        if (kDebugMode) {
+          debugPrint(
+            '[PKLTrack journal] Save failed unexpectedly: '
+            '${error.runtimeType}',
+          );
+        }
         setState(() => _isSaving = false);
         _showSaveError('Jurnal gagal disimpan. Periksa koneksi server.');
       }

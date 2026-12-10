@@ -12,6 +12,16 @@ void main() {
   });
   tearDown(ApiConfig.resetClient);
 
+  test('siswa memuat kelas yang ditetapkan pada akunnya dari API', () async {
+    final classes = await JurnalApiService.listClasses(
+      token: 'fake-siswa-token',
+    );
+
+    expect(classes, hasLength(1));
+    expect(classes.single.id, 1);
+    expect(classes.single.name, 'RPL');
+  });
+
   test('siswa hanya dapat memuat jurnal miliknya dari API', () async {
     final journals = await JurnalApiService.listJournals(
       token: 'fake-siswa-token',
@@ -22,6 +32,22 @@ void main() {
     expect(journals.single.className, 'RPL');
     expect(journals.single.status, 'Pending');
   });
+
+  test(
+    'respons HTTP 401 meminta siswa login ulang tanpa membocorkan token',
+    () async {
+      await expectLater(
+        JurnalApiService.listJournals(token: 'expired-siswa-token'),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            'Sesi login sudah tidak berlaku. Logout lalu login kembali.',
+          ),
+        ),
+      );
+    },
+  );
 
   test('guru dapat memuat jurnal siswa untuk pemeriksaan', () async {
     final journals = await JurnalApiService.listJournals(

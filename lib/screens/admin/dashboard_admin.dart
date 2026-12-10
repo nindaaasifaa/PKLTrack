@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/user_model.dart';
 import '../../services/admin_data_service.dart';
 import '../../services/admin_user_service.dart';
+import '../../services/foto_profil_service.dart';
 import '../../services/jurnal_service.dart';
 import '../../services/nama_profil_akun_service.dart';
 import '../../theme/app_theme.dart';
@@ -29,6 +30,7 @@ class _DashboardAdminState extends State<DashboardAdmin> {
   @override
   void initState() {
     super.initState();
+    FotoProfilService.bindUser(widget.user);
     final token = widget.user.authToken;
     _usersFuture = token == null || token.isEmpty
         ? Future.error(

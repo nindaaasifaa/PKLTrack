@@ -6,8 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_application_1/main.dart';
 import 'package:flutter_application_1/models/jurnal_model.dart';
 import 'package:flutter_application_1/models/user_model.dart';
-import 'package:flutter_application_1/services/foto_profil_guru_service.dart';
-import 'package:flutter_application_1/services/foto_profil_siswa_service.dart';
+import 'package:flutter_application_1/services/foto_profil_service.dart';
 import 'package:flutter_application_1/screens/guru/validasi_jurnal.dart';
 import 'package:flutter_application_1/screens/siswa/tambah_jurnal.dart';
 import 'package:flutter_application_1/services/api_config.dart';
@@ -68,7 +67,7 @@ void main() {
     expect(JadwalPklService.parseTanggalJurnal('31 Februari 2026'), isNull);
   });
 
-  testWidgets('form jurnal menampilkan kelas yang tercatat pada akun siswa', (
+  testWidgets('form jurnal memuat kelas akun siswa melalui API', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
@@ -86,10 +85,61 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
 
     final classDropdown = find.byType(DropdownButtonFormField<int>);
     expect(classDropdown, findsOneWidget);
+    expect(tester.state<FormFieldState<int>>(classDropdown).value, 1);
     expect(find.text('RPL'), findsOneWidget);
+  });
+
+  testWidgets('tanggal hari ini dipakai jika siswa tidak memilih tanggal', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TambahJurnal(
+          user: UserModel(
+            idUser: 1,
+            name: 'Siswa',
+            username: 'siswa',
+            role: 'siswa',
+            classId: 1,
+            className: 'RPL',
+            authToken: 'fake-siswa-token',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pilih tanggal kegiatan'), findsNothing);
+    expect(find.textContaining(DateTime.now().year.toString()), findsOneWidget);
+  });
+
+  testWidgets('form jurnal memberi tahu jika akun siswa belum memiliki kelas', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TambahJurnal(
+          user: UserModel(
+            idUser: 8,
+            name: 'Siswa Baru',
+            username: 'siswa.baru',
+            role: 'siswa',
+            authToken: 'fake-unassigned-siswa-token',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Kelas akun belum ditetapkan. Hubungi Admin.'),
+      findsOneWidget,
+    );
+    expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
   });
 
   testWidgets('aplikasi dimulai pada halaman login', (
@@ -193,14 +243,17 @@ void main() {
     final photoBytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfS8AAAAASUVORK5CYII=',
     );
-    FotoProfilSiswaService.fotoBytes.value = photoBytes;
-    addTearDown(() => FotoProfilSiswaService.fotoBytes.value = null);
-
     await _openLogin(tester);
     await tester.enterText(find.byType(TextField).at(0), 'siswa');
     await tester.enterText(find.byType(TextField).at(1), '123456');
     await tester.tap(find.text('LOGIN'));
     await tester.pumpAndSettle();
+    FotoProfilService.fotoBytes.value = photoBytes;
+    await tester.pump();
+    addTearDown(() {
+      FotoProfilService.fotoBytes.value = null;
+      FotoProfilService.fotoPath.value = null;
+    });
 
     expect(find.byTooltip('Tambah atau ganti foto profil'), findsOneWidget);
     final dashboardAvatar = tester.widget<CircleAvatar>(
@@ -367,11 +420,14 @@ void main() {
     final photoBytes = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfS8AAAAASUVORK5CYII=',
     );
-    FotoProfilGuruService.fotoBytes.value = photoBytes;
-    addTearDown(() => FotoProfilGuruService.fotoBytes.value = null);
-
     await _openLogin(tester);
     await _loginAsGuru(tester);
+    FotoProfilService.fotoBytes.value = photoBytes;
+    await tester.pump();
+    addTearDown(() {
+      FotoProfilService.fotoBytes.value = null;
+      FotoProfilService.fotoPath.value = null;
+    });
 
     expect(
       find.byTooltip('Tambah atau ganti foto profil Guru'),

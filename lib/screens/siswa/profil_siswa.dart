@@ -1,13 +1,15 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../services/foto_profil_siswa_service.dart';
+import '../../models/user_model.dart';
+import '../../services/foto_profil_service.dart';
 import '../../services/nama_profil_siswa_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/profile_widgets.dart';
 
 class ProfilSiswa extends StatelessWidget {
-  const ProfilSiswa({super.key});
+  const ProfilSiswa({required this.user, super.key});
+
+  final UserModel user;
 
   static const Color _blue = AppTheme.accent;
 
@@ -188,47 +190,39 @@ class ProfilSiswa extends StatelessWidget {
   }
 
   Widget _buildPhotoAvatar(BuildContext context) {
-    return ValueListenableBuilder<Uint8List?>(
-      valueListenable: FotoProfilSiswaService.fotoBytes,
-      builder: (context, photoBytes, _) => Stack(
+    return ValueListenableBuilder<bool>(
+      valueListenable: FotoProfilService.sedangMemilih,
+      builder: (context, isPicking, _) => Stack(
         clipBehavior: Clip.none,
         children: [
-          CircleAvatar(
+          const ProfilePhotoAvatar(
             radius: 34,
-            backgroundColor: AppTheme.surface,
-            backgroundImage: photoBytes == null
-                ? null
-                : MemoryImage(photoBytes),
-            child: photoBytes == null
-                ? const Icon(Icons.person_outline, color: _blue, size: 36)
-                : null,
+            fallbackColor: _blue,
+            iconSize: 36,
           ),
           Positioned(
             right: -10,
             bottom: -10,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: FotoProfilSiswaService.sedangMemilih,
-              builder: (context, isPicking, _) => IconButton.filled(
-                tooltip: photoBytes == null
-                    ? 'Tambah foto profil'
-                    : 'Ganti foto profil',
-                onPressed: isPicking
-                    ? null
-                    : () => _selectProfilePhoto(context),
-                style: IconButton.styleFrom(
-                  backgroundColor: AppTheme.accent,
-                  foregroundColor: AppTheme.onPrimary,
-                ),
-                icon: isPicking
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppTheme.onPrimary,
-                        ),
-                      )
-                    : const Icon(Icons.camera_alt_outlined, size: 19),
+            child: IconButton.filled(
+              tooltip: FotoProfilService.fotoPath.value == null &&
+                      FotoProfilService.fotoBytes.value == null
+                  ? 'Tambah foto profil'
+                  : 'Ganti foto profil',
+              onPressed:
+                  isPicking ? null : () => _selectProfilePhoto(context),
+              style: IconButton.styleFrom(
+                backgroundColor: AppTheme.accent,
+                foregroundColor: AppTheme.onPrimary,
               ),
+              icon: isPicking
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppTheme.onPrimary,
+                      ),
+                    )
+                  : const Icon(Icons.camera_alt_outlined, size: 19),
             ),
           ),
         ],
@@ -238,7 +232,13 @@ class ProfilSiswa extends StatelessWidget {
 
   Future<void> _selectProfilePhoto(BuildContext context) async {
     try {
-      await FotoProfilSiswaService.pilihDariGaleri();
+      await FotoProfilService.pilihDariGaleri(user: user);
+    } on FormatException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

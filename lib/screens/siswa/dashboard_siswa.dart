@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 
 import '../../models/jurnal_model.dart';
 import '../../models/user_model.dart';
+import '../../services/foto_profil_service.dart';
 import '../../services/jadwal_pkl_service.dart';
-import '../../services/foto_profil_siswa_service.dart';
 import '../../services/jurnal_service.dart';
 import '../../services/nama_profil_siswa_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/profile_widgets.dart';
 import 'detail_jurnal.dart';
 import 'profil_siswa.dart';
 import 'riwayat_jurnal.dart';
@@ -28,6 +28,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
   @override
   void initState() {
     super.initState();
+    FotoProfilService.bindUser(widget.user);
     _jurnals = const [];
     JurnalService.clearCache();
     _loadJournals();
@@ -71,7 +72,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
             onPressed: () => _openHistory(context),
           ),
           ValueListenableBuilder<bool>(
-            valueListenable: FotoProfilSiswaService.sedangMemilih,
+            valueListenable: FotoProfilService.sedangMemilih,
             builder: (context, isPicking, _) => IconButton(
               tooltip: 'Tambah atau ganti foto profil',
               onPressed: isPicking ? null : _selectProfilePhoto,
@@ -83,31 +84,21 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                   : const Icon(Icons.camera_alt_outlined),
             ),
           ),
-          ValueListenableBuilder<Uint8List?>(
-            valueListenable: FotoProfilSiswaService.fotoBytes,
-            builder: (context, photoBytes, _) => IconButton(
+          IconButton(
               tooltip: 'Profil Siswa',
-              icon: CircleAvatar(
+              icon: const ProfilePhotoAvatar(
                 radius: 14,
-                backgroundColor: AppTheme.surface,
-                backgroundImage: photoBytes == null
-                    ? null
-                    : MemoryImage(photoBytes),
-                child: photoBytes == null
-                    ? const Icon(
-                        Icons.person_outline,
-                        size: 19,
-                        color: AppTheme.onPrimary,
-                      )
-                    : null,
+                fallbackColor: AppTheme.onPrimary,
+                iconSize: 19,
               ),
               onPressed: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute<void>(builder: (_) => const ProfilSiswa()),
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProfilSiswa(user: widget.user),
+                  ),
                 );
               },
-            ),
           ),
         ],
       ),
@@ -346,6 +337,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                 date: journal.date,
                 activity: journal.activity,
                 status: journal.status,
+                imagePath: journal.imagePath,
               ),
             ),
           );
@@ -359,7 +351,13 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
 
   Future<void> _selectProfilePhoto() async {
     try {
-      await FotoProfilSiswaService.pilihDariGaleri();
+      await FotoProfilService.pilihDariGaleri(user: widget.user);
+    } on FormatException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

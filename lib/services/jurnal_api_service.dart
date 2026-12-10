@@ -1,11 +1,28 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/jurnal_model.dart';
 import 'api_config.dart';
+
+class JurnalClassOption {
+  const JurnalClassOption({required this.id, required this.name});
+
+  final int id;
+  final String name;
+
+  factory JurnalClassOption.fromJson(Map<String, dynamic> json) {
+    final id = json['id_kelas'];
+    final parsedId = id is int ? id : int.tryParse(id?.toString() ?? '');
+    final name = json['nama']?.toString().trim() ?? '';
+    if (parsedId == null || parsedId < 1 || name.isEmpty) {
+      throw const FormatException('Data kelas dari server tidak valid.');
+    }
+    return JurnalClassOption(id: parsedId, name: name);
+  }
+}
 
 class JurnalApiService {
   JurnalApiService._();
@@ -27,18 +44,66 @@ class JurnalApiService {
     'Desember',
   ];
 
-  static Future<List<JurnalModel>> listJournals({required String token}) async {
+  static Future<List<JurnalClassOption>> listClasses({
+    required String token,
+  }) async {
+    final endpoint = ApiConfig.endpoint('api/kelas.php');
+    _logRequest('GET', endpoint);
     try {
       final response = await ApiConfig.client
           .get(
-            ApiConfig.endpoint('api/jurnal.php'),
+            endpoint,
             headers: {
               'Accept': 'application/json',
               'Authorization': 'Bearer $token',
             },
           )
           .timeout(_timeout);
-      final data = _decodeResponse(response);
+      final data = _decodeResponse(response, endpoint: endpoint, method: 'GET');
+      if (data is! List<dynamic>) {
+        throw const FormatException(
+          'Respons daftar kelas dari server tidak valid.',
+        );
+      }
+      return data
+          .map((item) {
+            if (item is! Map<String, dynamic>) {
+              throw const FormatException(
+                'Data kelas pada respons server tidak valid.',
+              );
+            }
+            return JurnalClassOption.fromJson(item);
+          })
+          .toList(growable: false);
+    } on FormatException {
+      rethrow;
+    } on TimeoutException {
+      _logTransportFailure('GET', endpoint, 'request timed out');
+      throw const FormatException(
+        'Server kelas tidak merespons. Periksa Apache/XAMPP.',
+      );
+    } on http.ClientException catch (error) {
+      _logTransportFailure('GET', endpoint, error.message);
+      throw const FormatException(
+        'Tidak dapat memuat kelas dari server. Periksa koneksi dan CORS.',
+      );
+    }
+  }
+
+  static Future<List<JurnalModel>> listJournals({required String token}) async {
+    final endpoint = ApiConfig.endpoint('api/jurnal.php');
+    _logRequest('GET', endpoint);
+    try {
+      final response = await ApiConfig.client
+          .get(
+            endpoint,
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(_timeout);
+      final data = _decodeResponse(response, endpoint: endpoint, method: 'GET');
       if (data is! List<dynamic>) {
         throw const FormatException(
           'Respons daftar jurnal dari server tidak valid.',
@@ -48,10 +113,12 @@ class JurnalApiService {
     } on FormatException {
       rethrow;
     } on TimeoutException {
+      _logTransportFailure('GET', endpoint, 'request timed out');
       throw const FormatException(
         'Server jurnal tidak merespons. Periksa Apache/XAMPP.',
       );
-    } on http.ClientException {
+    } on http.ClientException catch (error) {
+      _logTransportFailure('GET', endpoint, error.message);
       throw const FormatException(
         'Tidak dapat memuat jurnal dari server. Periksa koneksi dan CORS.',
       );
@@ -73,32 +140,33 @@ class JurnalApiService {
       throw const FormatException('Kegiatan PKL wajib diisi.');
     }
 
-    final request =
-        http.MultipartRequest('POST', ApiConfig.endpoint('api/jurnal.php'))
-          ..headers.addAll({
-            'Accept': 'application/json',
-            'Authorization': 'Bearer $token',
-          })
-          ..fields.addAll({
-            'tanggal': _formatDateForApi(date),
-            'kegiatan': activity.trim(),
-            'kelas_id': classId.toString(),
-          })
-          ..files.add(
-            http.MultipartFile.fromBytes(
-              'foto',
-              photoBytes,
-              filename: photoName,
-            ),
-          );
+    final endpoint = ApiConfig.endpoint('api/jurnal.php');
+    final request = http.MultipartRequest('POST', endpoint)
+      ..headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      })
+      ..fields.addAll({
+        'tanggal': _formatDateForApi(date),
+        'kegiatan': activity.trim(),
+        'kelas_id': classId.toString(),
+      })
+      ..files.add(
+        http.MultipartFile.fromBytes('foto', photoBytes, filename: photoName),
+      );
 
+    _logRequest('POST multipart/form-data', endpoint);
     try {
       final streamedResponse = await ApiConfig.client
           .send(request)
           .timeout(_timeout);
       final response = await http.Response.fromStream(streamedResponse)
           .timeout(_timeout);
-      final data = _decodeResponse(response);
+      final data = _decodeResponse(
+        response,
+        endpoint: endpoint,
+        method: 'POST',
+      );
       if (data is! Map<String, dynamic>) {
         throw const FormatException(
           'Respons penyimpanan jurnal dari server tidak valid.',
@@ -108,31 +176,50 @@ class JurnalApiService {
     } on FormatException {
       rethrow;
     } on TimeoutException {
+      _logTransportFailure('POST', endpoint, 'request timed out');
       throw const FormatException(
         'Server tidak merespons saat menyimpan jurnal.',
       );
-    } on http.ClientException {
+    } on http.ClientException catch (error) {
+      _logTransportFailure('POST', endpoint, error.message);
       throw const FormatException(
         'Tidak dapat mengirim jurnal. Periksa koneksi server dan CORS.',
       );
     }
   }
 
-  static dynamic _decodeResponse(http.Response response) {
+  static dynamic _decodeResponse(
+    http.Response response, {
+    required Uri endpoint,
+    required String method,
+  }) {
     dynamic decoded;
     try {
       decoded = jsonDecode(response.body);
     } on FormatException {
+      _logResponse(method, endpoint, response.statusCode, 'invalid JSON');
       throw const FormatException(
         'Respons server jurnal bukan JSON yang valid.',
       );
     }
     if (decoded is! Map<String, dynamic>) {
+      _logResponse(method, endpoint, response.statusCode, 'invalid JSON shape');
       throw const FormatException('Format respons server jurnal tidak valid.');
     }
 
     final success = decoded['status'] == true;
     final message = decoded['pesan']?.toString().trim();
+    _logResponse(
+      method,
+      endpoint,
+      response.statusCode,
+      message == null || message.isEmpty ? '(no message)' : message,
+    );
+    if (response.statusCode == 401) {
+      throw const FormatException(
+        'Sesi login sudah tidak berlaku. Logout lalu login kembali.',
+      );
+    }
     if (response.statusCode < 200 || response.statusCode >= 300 || !success) {
       throw FormatException(
         message == null || message.isEmpty
@@ -144,6 +231,34 @@ class JurnalApiService {
       throw const FormatException('Respons server tidak berisi data jurnal.');
     }
     return decoded['data'];
+  }
+
+  static void _logRequest(String method, Uri endpoint) {
+    if (kDebugMode) {
+      debugPrint('[PKLTrack API] $method $endpoint');
+    }
+  }
+
+  static void _logResponse(
+    String method,
+    Uri endpoint,
+    int statusCode,
+    String message,
+  ) {
+    if (kDebugMode) {
+      debugPrint(
+        '[PKLTrack API] $method $endpoint -> HTTP $statusCode; '
+        'message=$message',
+      );
+    }
+  }
+
+  static void _logTransportFailure(String method, Uri endpoint, String reason) {
+    if (kDebugMode) {
+      debugPrint(
+        '[PKLTrack API] $method $endpoint -> transport failure: $reason',
+      );
+    }
   }
 
   static JurnalModel _journalFromApi(dynamic value) {

@@ -76,10 +76,14 @@ class FakePklTrackApi {
     switch (request.url.path) {
       case '/pkltrack_api/api/login.php':
         return _login(request);
+      case '/pkltrack_api/api/profil.php':
+        return _profile(request);
       case '/pkltrack_api/api/register.php':
         return _register(request);
       case '/pkltrack_api/api/jurnal.php':
         return _journalsApi(request);
+      case '/pkltrack_api/api/kelas.php':
+        return _classesApi(request);
       case '/pkltrack_api/api/admin/classes.php':
         if (!_isAdmin(request)) return _unauthorized();
         return _success([
@@ -103,18 +107,60 @@ class FakePklTrackApi {
     }
 
     final data = account.toJson();
-    data['access_token'] = 'fake-${account.role}-token';
+    data['access_token'] = 'fake-${account.role}-token-${account.id}';
     return _success(data);
   }
 
+  http.Response _profile(http.Request request) {
+    final account = _accountForToken(request);
+    if (account == null) return _unauthorized();
+
+    final data = account.toJson()..remove('password');
+    return _success(data);
+  }
+
+  _FakeAccount? _accountForToken(http.Request request) {
+    final authorization = request.headers['authorization'] ?? '';
+    final token = authorization.startsWith('Bearer ')
+        ? authorization.substring('Bearer '.length)
+        : '';
+    final accountRole = _roleFromToken(token);
+    if (accountRole == null) return null;
+
+    final tokenParts = token.split('-');
+    final tokenId = tokenParts.length == 4
+        ? int.tryParse(tokenParts.last)
+        : null;
+    if (tokenId != null) return _accountById(tokenId);
+
+    for (final account in _accounts.values) {
+      if (account.role == accountRole) return account;
+    }
+    return null;
+  }
+
+  String? _roleFromToken(String token) {
+    for (final role in ['siswa', 'guru', 'admin']) {
+      if (token == 'fake-$role-token' ||
+          RegExp('^fake-$role-token-[0-9]+\$').hasMatch(token)) {
+        return role;
+      }
+    }
+    return null;
+  }
+
+  void setProfilePhotoPath(String username, String? path) {
+    final account = _accounts[username.toLowerCase()];
+    if (account == null) throw ArgumentError.value(username, 'username');
+    account.profilePhotoPath = path;
+  }
+
   http.Response _journalsApi(http.Request request) {
-    final token = request.headers['authorization'];
-    final role = switch (token) {
-      'Bearer fake-siswa-token' => 'siswa',
-      'Bearer fake-guru-token' => 'guru',
-      'Bearer fake-admin-token' => 'admin',
-      _ => null,
-    };
+    final authorization = request.headers['authorization'] ?? '';
+    final token = authorization.startsWith('Bearer ')
+        ? authorization.substring('Bearer '.length)
+        : '';
+    final role = _roleFromToken(token);
     if (role == null) return _unauthorized();
 
     if (request.method == 'GET') {
@@ -147,6 +193,20 @@ class FakePklTrackApi {
     };
     _journals.insert(0, created);
     return _success(created, statusCode: 201);
+  }
+
+  http.Response _classesApi(http.Request request) {
+    final authorization = request.headers['authorization'] ?? '';
+    final token = authorization.startsWith('Bearer ')
+        ? authorization.substring('Bearer '.length)
+        : '';
+    if (token == 'fake-unassigned-siswa-token') return _success([]);
+    return switch (_roleFromToken(token)) {
+      'siswa' => _success([
+        {'id_kelas': 1, 'nama': 'RPL'},
+      ]),
+      _ => _unauthorized(),
+    };
   }
 
   http.Response _register(http.Request request) {
@@ -225,6 +285,11 @@ class FakePklTrackApi {
     password: body['password']?.toString() ?? '',
     role: body['role']?.toString() ?? '',
     classId: body['kelas_id'] as int?,
+    className: switch (body['kelas_id']) {
+      1 => 'X RPL 1',
+      2 => 'XI RPL 1',
+      _ => null,
+    },
   );
 
   _FakeAccount? _accountById(int? id) {
@@ -243,11 +308,13 @@ class FakePklTrackApi {
                 account.email.toLowerCase() == candidate.email.toLowerCase()),
       );
 
-  bool _isAdmin(http.Request request) => request.headers.entries.any(
-    (entry) =>
-        entry.key.toLowerCase() == 'authorization' &&
-        entry.value == 'Bearer fake-admin-token',
-  );
+  bool _isAdmin(http.Request request) {
+    final authorization = request.headers['authorization'] ?? '';
+    final token = authorization.startsWith('Bearer ')
+        ? authorization.substring('Bearer '.length)
+        : '';
+    return _roleFromToken(token) == 'admin';
+  }
 
   http.Response _unauthorized() => _failure(401, 'Token Admin diperlukan.');
 
@@ -284,6 +351,7 @@ class _FakeAccount {
   final String role;
   final int? classId;
   final String? className;
+  String? profilePhotoPath;
 
   Map<String, dynamic> toJson() => {
     'id_user': id,
@@ -294,5 +362,6 @@ class _FakeAccount {
     'kelas_id': classId,
     'className': className,
     'password': password,
+    'foto_profil': profilePhotoPath,
   };
 }

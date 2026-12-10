@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/user_model.dart';
+import '../../services/foto_profil_service.dart';
 import '../../services/login_service.dart';
 import '../../services/nama_profil_akun_service.dart';
 import '../../services/nama_profil_siswa_service.dart';
@@ -45,11 +46,16 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() => _isLoggingIn = true);
     try {
-      final user = await LoginService.login(
+      final authenticatedUser = await LoginService.login(
         username: username,
         password: password,
       );
       if (!mounted) return;
+      final user = await FotoProfilService.muatProfilTerbaru(
+        authenticatedUser,
+      );
+      if (!mounted) return;
+      FotoProfilService.bindUser(user);
 
       switch (user.role) {
         case 'siswa':

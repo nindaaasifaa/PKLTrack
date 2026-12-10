@@ -1,13 +1,13 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/jurnal_model.dart';
 import '../../models/user_model.dart';
-import '../../services/foto_profil_guru_service.dart';
+import '../../services/foto_profil_service.dart';
 import '../../services/jadwal_pkl_service.dart';
 import '../../services/jurnal_service.dart';
 import '../../services/nama_profil_akun_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/profile_widgets.dart';
 import 'profil_guru.dart';
 import 'validasi_jurnal.dart';
 
@@ -42,6 +42,7 @@ class _DashboardGuruState extends State<DashboardGuru> {
   @override
   void initState() {
     super.initState();
+    FotoProfilService.bindUser(widget.user);
     _jurnals = const [];
     JurnalService.clearCache();
     _searchController = TextEditingController();
@@ -147,7 +148,7 @@ class _DashboardGuruState extends State<DashboardGuru> {
         foregroundColor: AppTheme.onPrimary,
         actions: [
           ValueListenableBuilder<bool>(
-            valueListenable: FotoProfilGuruService.sedangMemilih,
+            valueListenable: FotoProfilService.sedangMemilih,
             builder: (context, isPicking, _) => IconButton(
               tooltip: 'Tambah atau ganti foto profil Guru',
               onPressed: isPicking ? null : _selectProfilePhoto,
@@ -159,33 +160,21 @@ class _DashboardGuruState extends State<DashboardGuru> {
                   : const Icon(Icons.camera_alt_outlined),
             ),
           ),
-          ValueListenableBuilder<Uint8List?>(
-            valueListenable: FotoProfilGuruService.fotoBytes,
-            builder: (context, photoBytes, _) => IconButton(
-              tooltip: 'Profil Guru',
-              icon: CircleAvatar(
-                radius: 14,
-                backgroundColor: AppTheme.surface,
-                backgroundImage: photoBytes == null
-                    ? null
-                    : MemoryImage(photoBytes),
-                child: photoBytes == null
-                    ? const Icon(
-                        Icons.person_outline,
-                        size: 19,
-                        color: AppTheme.onPrimary,
-                      )
-                    : null,
-              ),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => ProfilGuru(user: widget.user),
-                  ),
-                );
-              },
+          IconButton(
+            tooltip: 'Profil Guru',
+            icon: const ProfilePhotoAvatar(
+              radius: 14,
+              fallbackColor: AppTheme.onPrimary,
+              iconSize: 19,
             ),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => ProfilGuru(user: widget.user),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -597,7 +586,12 @@ class _DashboardGuruState extends State<DashboardGuru> {
 
   Future<void> _selectProfilePhoto() async {
     try {
-      await FotoProfilGuruService.pilihDariGaleri();
+      await FotoProfilService.pilihDariGaleri(user: widget.user);
+    } on FormatException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

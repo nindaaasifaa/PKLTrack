@@ -1,8 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/user_model.dart';
-import '../../services/foto_profil_admin_service.dart';
+import '../../services/foto_profil_service.dart';
 import '../../services/nama_profil_akun_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/profile_widgets.dart';
@@ -187,51 +186,39 @@ class ProfilAdmin extends StatelessWidget {
   }
 
   Widget _buildPhotoAvatar(BuildContext context) {
-    return ValueListenableBuilder<Uint8List?>(
-      valueListenable: FotoProfilAdminService.fotoBytes,
-      builder: (context, photoBytes, _) => Stack(
+    return ValueListenableBuilder<bool>(
+      valueListenable: FotoProfilService.sedangMemilih,
+      builder: (context, isPicking, _) => Stack(
         clipBehavior: Clip.none,
         children: [
-          CircleAvatar(
+          const ProfilePhotoAvatar(
             radius: 34,
-            backgroundColor: AppTheme.surface,
-            backgroundImage: photoBytes == null
-                ? null
-                : MemoryImage(photoBytes),
-            child: photoBytes == null
-                ? const Icon(
-                    Icons.person_outline,
-                    color: AppTheme.accent,
-                    size: 36,
-                  )
-                : null,
+            fallbackColor: AppTheme.accent,
+            iconSize: 36,
           ),
           Positioned(
             right: -10,
             bottom: -10,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: FotoProfilAdminService.sedangMemilih,
-              builder: (context, isPicking, _) => IconButton.filled(
-                tooltip: photoBytes == null
-                    ? 'Tambah foto profil admin'
-                    : 'Ganti foto profil admin',
-                onPressed: isPicking
-                    ? null
-                    : () => _selectProfilePhoto(context),
-                style: IconButton.styleFrom(
-                  backgroundColor: AppTheme.accent,
-                  foregroundColor: AppTheme.onPrimary,
-                ),
-                icon: isPicking
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppTheme.onPrimary,
-                        ),
-                      )
-                    : const Icon(Icons.camera_alt_outlined, size: 19),
+            child: IconButton.filled(
+              tooltip: FotoProfilService.fotoPath.value == null &&
+                      FotoProfilService.fotoBytes.value == null
+                  ? 'Tambah foto profil admin'
+                  : 'Ganti foto profil admin',
+              onPressed:
+                  isPicking ? null : () => _selectProfilePhoto(context),
+              style: IconButton.styleFrom(
+                backgroundColor: AppTheme.accent,
+                foregroundColor: AppTheme.onPrimary,
               ),
+              icon: isPicking
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppTheme.onPrimary,
+                      ),
+                    )
+                  : const Icon(Icons.camera_alt_outlined, size: 19),
             ),
           ),
         ],
@@ -241,7 +228,13 @@ class ProfilAdmin extends StatelessWidget {
 
   Future<void> _selectProfilePhoto(BuildContext context) async {
     try {
-      await FotoProfilAdminService.pilihDariGaleri();
+      await FotoProfilService.pilihDariGaleri(user: user);
+    } on FormatException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

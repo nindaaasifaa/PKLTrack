@@ -1,7 +1,45 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../services/foto_profil_service.dart';
 import '../theme/app_theme.dart';
+
+class ProfilePhotoAvatar extends StatelessWidget {
+  const ProfilePhotoAvatar({
+    required this.radius,
+    required this.fallbackColor,
+    required this.iconSize,
+    super.key,
+  });
+
+  final double radius;
+  final Color fallbackColor;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Uint8List?>(
+    valueListenable: FotoProfilService.fotoBytes,
+    builder: (context, photoBytes, _) => ValueListenableBuilder<String?>(
+      valueListenable: FotoProfilService.fotoPath,
+      builder: (context, photoPath, _) {
+        final Uri? photoUri = FotoProfilService.photoUri(photoPath);
+        final ImageProvider<Object>? imageProvider = photoBytes != null
+            ? MemoryImage(photoBytes)
+            : photoUri == null
+            ? null
+            : NetworkImage(photoUri.toString());
+        return CircleAvatar(
+          radius: radius,
+          backgroundColor: AppTheme.surface,
+          backgroundImage: imageProvider,
+          child: imageProvider == null
+              ? Icon(Icons.person_outline, color: fallbackColor, size: iconSize)
+              : null,
+        );
+      },
+    ),
+  );
+}
 
 class ProfileHeader extends StatelessWidget {
   const ProfileHeader({

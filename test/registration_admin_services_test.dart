@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_application_1/screens/admin/kelola_user.dart';
 import 'package:flutter_application_1/services/admin_user_service.dart';
 import 'package:flutter_application_1/services/api_config.dart';
 import 'package:flutter_application_1/services/registration_service.dart';
@@ -67,8 +69,10 @@ void main() {
       email: 'guru.crud@example.test',
       password: 'rahasia123',
       role: 'guru',
+      classId: classes.first.id,
     );
     expect(created.role, 'guru');
+    expect(created.classId, isNull);
 
     final student = await AdminUserService.createUser(
       token: token,
@@ -104,5 +108,68 @@ void main() {
       AdminUserService.listUsers('invalid-token'),
       throwsA(isA<FormatException>()),
     );
+
+    await expectLater(
+      AdminUserService.createUser(
+        token: token,
+        name: 'Admin Baru',
+        username: 'admin.baru',
+        email: 'admin.baru@example.test',
+        password: 'rahasia123',
+        role: 'admin',
+      ),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          'Admin hanya dapat menambahkan akun Siswa atau Guru.',
+        ),
+      ),
+    );
+    await expectLater(
+      AdminUserService.createUser(
+        token: token,
+        name: 'Siswa Tanpa Kelas',
+        username: 'siswa.tanpa.kelas',
+        email: 'siswa.tanpa.kelas@example.test',
+        password: 'rahasia123',
+        role: 'siswa',
+      ),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  testWidgets('form Admin menolak username dan email duplikat', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: KelolaUser(adminToken: 'fake-admin-token')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tambah User'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('Siswa'), findsWidgets);
+    expect(find.text('Guru'), findsWidgets);
+    expect(find.text('Admin'), findsNothing);
+    await tester.tap(find.text('Siswa').last);
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Pengguna Baru');
+    await tester.enterText(fields.at(1), 'guru');
+    await tester.enterText(fields.at(2), 'baru@example.test');
+    await tester.enterText(fields.at(3), 'rahasia123');
+    await tester.enterText(fields.at(4), 'rahasia123');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Username sudah digunakan.'), findsOneWidget);
+
+    await tester.enterText(fields.at(1), 'pengguna.baru');
+    await tester.enterText(fields.at(2), 'guru@example.test');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Email sudah digunakan.'), findsOneWidget);
   });
 }

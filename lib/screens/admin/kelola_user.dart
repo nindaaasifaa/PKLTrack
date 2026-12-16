@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../models/user_model.dart';
@@ -109,7 +111,9 @@ class _KelolaUserState extends State<KelolaUser> {
 
   Future<void> _editUser({UserModel? user}) async {
     late final List<AdminClassOption> classes;
+    late final List<UserModel> users;
     try {
+      users = await _usersFuture;
       classes = await AdminUserService.listClasses(widget.adminToken);
     } on FormatException catch (error) {
       if (mounted) _showError(error.message);
@@ -119,7 +123,8 @@ class _KelolaUserState extends State<KelolaUser> {
 
     final result = await showDialog<_UserFormData>(
       context: context,
-      builder: (_) => _UserFormDialog(user: user, classes: classes),
+      builder: (_) =>
+          _UserFormDialog(user: user, classes: classes, existingUsers: users),
     );
     if (result == null || !mounted) return;
 
@@ -233,10 +238,15 @@ class _UserFormData {
 }
 
 class _UserFormDialog extends StatefulWidget {
-  const _UserFormDialog({required this.classes, this.user});
+  const _UserFormDialog({
+    required this.classes,
+    required this.existingUsers,
+    this.user,
+  });
 
   final UserModel? user;
   final List<AdminClassOption> classes;
+  final List<UserModel> existingUsers;
 
   @override
   State<_UserFormDialog> createState() => _UserFormDialogState();
@@ -298,31 +308,34 @@ class _UserFormDialogState extends State<_UserFormDialog> {
               controller: _usernameController,
               autocorrect: false,
               decoration: const InputDecoration(labelText: 'Username'),
-              validator: (value) =>
-                  value == null ||
-                      value.trim().isEmpty ||
-                      value.contains(RegExp(r'\s'))
-                  ? 'Masukkan username tanpa spasi.'
-                  : null,
+              validator: (value) {
+                final username = value?.trim() ?? '';
+                if (username.isEmpty || RegExp(r'\s').hasMatch(username)) {
+                  return 'Masukkan username tanpa spasi.';
+                }
+                final duplicate = widget.existingUsers.any(
+                  (item) =>
+                      item.idUser != widget.user?.idUser &&
+                      item.username.toLowerCase() == username.toLowerCase(),
+                );
+                return duplicate ? 'Username sudah digunakan.' : null;
+              },
             ),
             TextFormField(
               controller: _emailController,
               keyboardType: TextInputType.emailAddress,
               autocorrect: false,
               decoration: const InputDecoration(labelText: 'Email'),
-              validator: (value) =>
-                  RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                      .hasMatch(value?.trim() ?? '')
-                  ? null
-                  : 'Masukkan alamat email yang valid.',
+              validator: (value) => _validateEmail(value),
             ),
             DropdownButtonFormField<String>(
               initialValue: _role,
               decoration: const InputDecoration(labelText: 'Role'),
-              items: const [
-                DropdownMenuItem(value: 'siswa', child: Text('Siswa')),
-                DropdownMenuItem(value: 'guru', child: Text('Guru')),
-                DropdownMenuItem(value: 'admin', child: Text('Admin')),
+              items: [
+                const DropdownMenuItem(value: 'siswa', child: Text('Siswa')),
+                const DropdownMenuItem(value: 'guru', child: Text('Guru')),
+                if (widget.user?.role == 'admin')
+                  const DropdownMenuItem(value: 'admin', child: Text('Admin')),
               ],
               onChanged: (value) {
                 if (value == null) return;
@@ -373,8 +386,8 @@ class _UserFormDialogState extends State<_UserFormDialog> {
                 if (password.isNotEmpty && password.length < 6) {
                   return 'Password minimal 6 karakter.';
                 }
-                if (password.length > 72) {
-                  return 'Password maksimal 72 karakter.';
+                if (utf8.encode(password).length > 72) {
+                  return 'Password maksimal 72 byte.';
                 }
                 return null;
               },
@@ -408,6 +421,12 @@ class _UserFormDialogState extends State<_UserFormDialog> {
       FilledButton(
         onPressed: () {
           if (!_formKey.currentState!.validate()) return;
+          if (_role == 'siswa' && _classId == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Siswa wajib memilih kelas.')),
+            );
+            return;
+          }
           Navigator.pop(
             context,
             _UserFormData(
@@ -424,4 +443,17 @@ class _UserFormDialogState extends State<_UserFormDialog> {
       ),
     ],
   );
+
+  String? _validateEmail(String? value) {
+    final email = value?.trim() ?? '';
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      return 'Masukkan alamat email yang valid.';
+    }
+    final duplicate = widget.existingUsers.any(
+      (item) =>
+          item.idUser != widget.user?.idUser &&
+          (item.email?.toLowerCase() ?? '') == email.toLowerCase(),
+    );
+    return duplicate ? 'Email sudah digunakan.' : null;
+  }
 }

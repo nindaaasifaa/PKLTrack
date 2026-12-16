@@ -73,6 +73,15 @@ class AdminUserService {
     required String role,
     int? classId,
   }) async {
+    if (role != 'siswa' && role != 'guru') {
+      throw const FormatException(
+        'Admin hanya dapat menambahkan akun Siswa atau Guru.',
+      );
+    }
+    if (role == 'siswa' && classId == null) {
+      throw const FormatException('Siswa wajib memilih kelas.');
+    }
+
     final data = await _request(
       method: 'POST',
       token: token,
@@ -82,7 +91,7 @@ class AdminUserService {
         'email': email.trim(),
         'password': password,
         'role': role,
-        'kelas_id': classId,
+        'kelas_id': role == 'siswa' ? classId : null,
       },
     );
     return _userFromResponse(data);

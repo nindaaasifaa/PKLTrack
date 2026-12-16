@@ -246,6 +246,15 @@ class FakePklTrackApi {
         );
       case 'POST':
         final body = jsonDecode(request.body) as Map<String, dynamic>;
+        if (body['role'] != 'siswa' && body['role'] != 'guru') {
+          return _failure(
+            403,
+            'Admin hanya dapat menambahkan akun Siswa atau Guru.',
+          );
+        }
+        if (body['role'] == 'siswa' && body['kelas_id'] == null) {
+          return _failure(400, 'Siswa wajib memilih kelas.');
+        }
         final account = _fromBody(body);
         if (_isDuplicate(account)) {
           return _failure(409, 'Username atau email sudah digunakan.');
@@ -277,20 +286,24 @@ class FakePklTrackApi {
     }
   }
 
-  _FakeAccount _fromBody(Map<String, dynamic> body) => _FakeAccount(
-    id: 0,
-    name: body['nama']?.toString() ?? '',
-    username: body['username']?.toString() ?? '',
-    email: body['email']?.toString() ?? '',
-    password: body['password']?.toString() ?? '',
-    role: body['role']?.toString() ?? '',
-    classId: body['kelas_id'] as int?,
-    className: switch (body['kelas_id']) {
-      1 => 'X RPL 1',
-      2 => 'XI RPL 1',
-      _ => null,
-    },
-  );
+  _FakeAccount _fromBody(Map<String, dynamic> body) {
+    final role = body['role']?.toString() ?? '';
+    final classId = role == 'siswa' ? body['kelas_id'] as int? : null;
+    return _FakeAccount(
+      id: 0,
+      name: body['nama']?.toString() ?? '',
+      username: body['username']?.toString() ?? '',
+      email: body['email']?.toString() ?? '',
+      password: body['password']?.toString() ?? '',
+      role: role,
+      classId: classId,
+      className: switch (classId) {
+        1 => 'X RPL 1',
+        2 => 'XI RPL 1',
+        _ => null,
+      },
+    );
+  }
 
   _FakeAccount? _accountById(int? id) {
     for (final account in _accounts.values) {

@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../models/user_model.dart';
+import '../../services/api_exceptions.dart';
 import '../../services/jurnal_api_service.dart';
 import '../../services/jurnal_service.dart';
+import '../../services/jurnal_sync_service.dart';
+import '../../services/journal_operation_id.dart';
 import '../../theme/app_theme.dart';
 
 class TambahJurnal extends StatefulWidget {
@@ -48,13 +51,25 @@ class _TambahJurnalState extends State<TambahJurnal> {
     super.initState();
     _selectedClassId = widget.user.classId;
     final token = widget.user.authToken;
-    _classesFuture = token == null || token.isEmpty
-        ? Future.error(
-            const FormatException(
-              'Sesi login tidak tersedia. Silakan login kembali.',
-            ),
-          )
-        : JurnalApiService.listClasses(token: token);
+    _classesFuture = _loadClasses(token);
+  }
+
+  Future<List<JurnalClassOption>> _loadClasses(String? token) async {
+    if (token != null && token.isNotEmpty) {
+      try {
+        return await JurnalApiService.listClasses(token: token);
+      } on ApiUnavailableException {
+        return _cachedClassOptions;
+      }
+    }
+    return _cachedClassOptions;
+  }
+
+  List<JurnalClassOption> get _cachedClassOptions {
+    final id = widget.user.classId;
+    final name = widget.user.className?.trim();
+    if (id == null || id < 1 || name == null || name.isEmpty) return const [];
+    return [JurnalClassOption(id: id, name: name)];
   }
 
   @override
@@ -355,17 +370,9 @@ class _TambahJurnalState extends State<TambahJurnal> {
       }
       return;
     }
-    final token = widget.user.authToken;
     final classId = _selectedClassId;
     final photo = _selectedImage;
     final photoBytes = _selectedImageBytes;
-    if (token == null || token.isEmpty) {
-      if (kDebugMode) {
-        debugPrint('[PKLTrack journal] Save blocked: auth token is missing.');
-      }
-      _showSaveError('Sesi login tidak tersedia. Silakan login kembali.');
-      return;
-    }
     if (classId == null || photo == null || photoBytes == null) {
       if (kDebugMode) {
         debugPrint(
@@ -375,17 +382,59 @@ class _TambahJurnalState extends State<TambahJurnal> {
       _showSaveError('Data jurnal belum lengkap. Periksa kelas dan foto.');
       return;
     }
+    if (!kIsWeb && (widget.user.idUser == null || widget.user.idUser! < 1)) {
+      _showSaveError('Identitas akun tidak tersedia untuk menyimpan jurnal.');
+      return;
+    }
 
     setState(() => _isSaving = true);
+    var isSynced = false;
+    var syncFailed = false;
     try {
-      await JurnalService.simpanKeApi(
-        token: token,
-        date: _selectedDate ?? DateTime.now(),
-        activity: _activityController.text,
-        classId: classId,
-        photoBytes: photoBytes,
-        photoName: photo.name,
-      );
+      final date = _selectedDate ?? DateTime.now();
+      if (kIsWeb) {
+        final token = widget.user.authToken;
+        if (token == null || token.isEmpty) {
+          throw const FormatException(
+            'Sesi login tidak tersedia. Silakan login kembali.',
+          );
+        }
+        await JurnalService.simpanKeApi(
+          token: token,
+          clientRequestId: newJournalOperationId(),
+          date: date,
+          activity: _activityController.text,
+          classId: classId,
+          photoBytes: photoBytes,
+          photoName: photo.name,
+        );
+        isSynced = true;
+      } else {
+        final localJournal = await JurnalService.simpanLokal(
+          userId: widget.user.idUser!,
+          studentName: widget.user.name,
+          classId: classId,
+          className: widget.user.className,
+          date: date,
+          activity: _activityController.text,
+          photoBytes: photoBytes,
+          photoName: photo.name,
+        );
+        final token = widget.user.authToken;
+        if (token != null && token.isNotEmpty) {
+          isSynced = await JurnalSyncService.instance.syncOperation(
+            userId: widget.user.idUser!,
+            token: token,
+            operationId: localJournal.localId!,
+          );
+          syncFailed =
+              await JurnalService.statusSinkronisasi(
+                userId: widget.user.idUser!,
+                localId: localJournal.localId!,
+              ) ==
+              'failed';
+        }
+      }
     } on FormatException catch (error) {
       if (mounted) {
         if (kDebugMode) {
@@ -395,6 +444,17 @@ class _TambahJurnalState extends State<TambahJurnal> {
         _showSaveError(error.message);
       }
       return;
+    } on ApiUnavailableException catch (error) {
+      if (kIsWeb) {
+        if (mounted) {
+          setState(() => _isSaving = false);
+          _showSaveError(error.message);
+        }
+        return;
+      }
+      if (kDebugMode) {
+        debugPrint('[PKLTrack journal] Sync deferred: ${error.message}');
+      }
     } catch (error) {
       if (mounted) {
         if (kDebugMode) {
@@ -410,9 +470,17 @@ class _TambahJurnalState extends State<TambahJurnal> {
     }
 
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Jurnal berhasil disimpan')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          isSynced
+              ? 'Jurnal berhasil disimpan'
+              : syncFailed
+              ? 'Jurnal tersimpan di perangkat, tetapi ditolak server.'
+              : 'Jurnal tersimpan offline. Akan disinkronkan saat internet tersedia.',
+        ),
+      ),
+    );
     await Future<void>.delayed(const Duration(milliseconds: 900));
     if (mounted) Navigator.pop(context, true);
   }

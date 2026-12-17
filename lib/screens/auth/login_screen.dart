@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/user_model.dart';
+import '../../services/api_exceptions.dart';
 import '../../services/foto_profil_service.dart';
 import '../../services/login_service.dart';
 import '../../services/nama_profil_akun_service.dart';
 import '../../services/nama_profil_siswa_service.dart';
+import '../../services/offline_auth_service.dart';
 import '../../theme/app_theme.dart';
 import '../admin/dashboard_admin.dart';
 import '../guru/dashboard_guru.dart';
@@ -46,16 +48,39 @@ class _LoginScreenState extends State<LoginScreen> {
 
     setState(() => _isLoggingIn = true);
     try {
-      final authenticatedUser = await LoginService.login(
-        username: username,
-        password: password,
-      );
+      UserModel user;
+      try {
+        final authenticatedUser = await LoginService.login(
+          username: username,
+          password: password,
+        );
+        var offlineLoginPrepared = false;
+        try {
+          await OfflineAuthService.instance.rememberSuccessfulOnlineLogin(
+            user: authenticatedUser,
+            password: password,
+          );
+          offlineLoginPrepared = true;
+        } on OfflineAuthStorageException catch (error) {
+          if (mounted) _showLoginError(error.message);
+        }
+        try {
+          user = await FotoProfilService.muatProfilTerbaru(authenticatedUser);
+        } on ApiUnavailableException {
+          user = authenticatedUser;
+        }
+        if (offlineLoginPrepared) {
+          await OfflineAuthService.instance.updateCachedAccountProfile(user);
+        }
+      } on ApiUnavailableException {
+        user = await OfflineAuthService.instance.loginOffline(
+          username: username,
+          password: password,
+        );
+      }
       if (!mounted) return;
-      final user = await FotoProfilService.muatProfilTerbaru(
-        authenticatedUser,
-      );
+      await FotoProfilService.bindUser(user);
       if (!mounted) return;
-      FotoProfilService.bindUser(user);
 
       switch (user.role) {
         case 'siswa':
@@ -80,7 +105,13 @@ class _LoginScreenState extends State<LoginScreen> {
         context,
         MaterialPageRoute<void>(builder: (_) => dashboard),
       );
+    } on ApiUnavailableException catch (error) {
+      if (!mounted) return;
+      _showLoginError(error.message);
     } on FormatException catch (error) {
+      if (!mounted) return;
+      _showLoginError(error.message);
+    } on OfflineAuthStorageException catch (error) {
       if (!mounted) return;
       _showLoginError(error.message);
     } catch (_) {

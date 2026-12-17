@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../models/jurnal_model.dart';
 import '../../models/user_model.dart';
+import '../../services/api_exceptions.dart';
 import '../../services/foto_profil_service.dart';
 import '../../services/jadwal_pkl_service.dart';
 import '../../services/jurnal_service.dart';
+import '../../services/jurnal_sync_service.dart';
 import '../../services/nama_profil_siswa_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/profile_widgets.dart';
@@ -28,25 +32,41 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
   @override
   void initState() {
     super.initState();
-    FotoProfilService.bindUser(widget.user);
+    unawaited(FotoProfilService.bindUser(widget.user));
     _jurnals = const [];
     JurnalService.clearCache();
     _loadJournals();
   }
 
   Future<void> _loadJournals() async {
-    final token = widget.user.authToken;
-    if (token == null || token.isEmpty) {
-      _showJournalLoadError(
-        'Sesi login tidak tersedia. Silakan login kembali.',
-      );
+    final userId = widget.user.idUser;
+    if (userId == null) {
+      _showJournalLoadError('Identitas akun tidak tersedia.');
       return;
     }
-
+    final token = widget.user.authToken;
     try {
-      final journals = await JurnalService.muatDariApi(token: token);
+      if (token != null && token.isNotEmpty) {
+        await JurnalSyncService.instance.syncForUser(
+          userId: userId,
+          token: token,
+        );
+      }
+      final journals = await JurnalService.muatJurnalSiswa(
+        userId: userId,
+        token: token,
+      );
       if (mounted) setState(() => _jurnals = journals);
+    } on ApiUnavailableException catch (error) {
+      final localJournals = await JurnalService.muatJurnalSiswaLokal(userId);
+      if (mounted) setState(() => _jurnals = localJournals);
+      _showJournalLoadError(
+        'Server tidak tersedia. Menampilkan jurnal tersimpan pada perangkat. '
+        '${error.message}',
+      );
     } on FormatException catch (error) {
+      final localJournals = await JurnalService.muatJurnalSiswaLokal(userId);
+      if (mounted) setState(() => _jurnals = localJournals);
       _showJournalLoadError(error.message);
     }
   }

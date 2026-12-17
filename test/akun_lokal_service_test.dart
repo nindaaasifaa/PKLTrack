@@ -6,15 +6,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/screens/auth/login_screen.dart';
 import 'package:flutter_application_1/services/api_config.dart';
 import 'package:flutter_application_1/services/akun_lokal_service.dart';
+import 'package:flutter_application_1/services/offline_auth_service.dart';
 
 import 'support/fake_pkltrack_api.dart';
+import 'support/offline_auth_test_support.dart';
 
 void main() {
+  late OfflineAuthService originalOfflineAuthService;
+
+  setUpAll(() {
+    originalOfflineAuthService = OfflineAuthService.instance;
+  });
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     ApiConfig.client = FakePklTrackApi().createClient();
+    OfflineAuthService.instance = createApiOnlyOfflineAuthService();
   });
-  tearDown(ApiConfig.resetClient);
+  tearDown(() {
+    ApiConfig.resetClient();
+    OfflineAuthService.instance = originalOfflineAuthService;
+  });
 
   test('akun guru dan siswa bisa didaftarkan dan dipakai masuk', () async {
     for (final role in ['guru', 'siswa']) {

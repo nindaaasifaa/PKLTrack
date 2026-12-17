@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../models/jurnal_model.dart';
 import '../../models/user_model.dart';
+import '../../services/api_exceptions.dart';
 import '../../services/jurnal_service.dart';
+import '../../services/jurnal_sync_service.dart';
 import '../../theme/app_theme.dart';
 import 'detail_jurnal.dart';
 
@@ -21,14 +23,43 @@ class _RiwayatJurnalState extends State<RiwayatJurnal> {
   @override
   void initState() {
     super.initState();
+    _journalsFuture = _loadJournals();
+  }
+
+  Future<List<JurnalModel>> _loadJournals() async {
+    final userId = widget.user.idUser;
+    if (userId == null) {
+      throw const FormatException('Identitas akun tidak tersedia.');
+    }
     final token = widget.user.authToken;
-    _journalsFuture = token == null || token.isEmpty
-        ? Future.error(
-            const FormatException(
-              'Sesi login tidak tersedia. Silakan login kembali.',
-            ),
-          )
-        : JurnalService.muatDariApi(token: token);
+    try {
+      if (token != null && token.isNotEmpty) {
+        await JurnalSyncService.instance.syncForUser(
+          userId: userId,
+          token: token,
+        );
+      }
+      return await JurnalService.muatJurnalSiswa(userId: userId, token: token);
+    } on ApiUnavailableException catch (error) {
+      _showOfflineMessage(error.message);
+      return JurnalService.muatJurnalSiswaLokal(userId);
+    } on FormatException catch (error) {
+      _showOfflineMessage(error.message);
+      return JurnalService.muatJurnalSiswaLokal(userId);
+    }
+  }
+
+  void _showOfflineMessage(String message) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Menampilkan jurnal tersimpan pada perangkat. $message',
+          ),
+        ),
+      );
+    });
   }
 
   @override

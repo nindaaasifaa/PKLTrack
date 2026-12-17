@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../models/user_model.dart';
@@ -30,7 +32,7 @@ class _DashboardAdminState extends State<DashboardAdmin> {
   @override
   void initState() {
     super.initState();
-    FotoProfilService.bindUser(widget.user);
+    unawaited(FotoProfilService.bindUser(widget.user));
     final token = widget.user.authToken;
     _usersFuture = token == null || token.isEmpty
         ? Future.error(

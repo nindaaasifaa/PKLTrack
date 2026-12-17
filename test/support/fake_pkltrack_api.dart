@@ -188,7 +188,8 @@ class FakePklTrackApi {
       return _failure(400, 'Request harus multipart/form-data.');
     }
     if (!request.body.contains('name="foto"') ||
-        !request.body.contains('name="kelas_id"')) {
+        !request.body.contains('name="kelas_id"') ||
+        !request.body.contains('name="client_request_id"')) {
       return _failure(400, 'Data multipart jurnal tidak lengkap.');
     }
     final created = {

@@ -11,15 +11,37 @@ import 'package:flutter_application_1/screens/guru/validasi_jurnal.dart';
 import 'package:flutter_application_1/screens/siswa/tambah_jurnal.dart';
 import 'package:flutter_application_1/services/api_config.dart';
 import 'package:flutter_application_1/services/jadwal_pkl_service.dart';
+import 'package:flutter_application_1/services/jurnal_service.dart';
+import 'package:flutter_application_1/services/jurnal_sync_service.dart';
+import 'package:flutter_application_1/services/offline_journal_repository.dart';
+import 'package:flutter_application_1/services/offline_auth_service.dart';
 
 import 'support/fake_pkltrack_api.dart';
+import 'support/offline_auth_test_support.dart';
 
 void main() {
+  late OfflineAuthService originalOfflineAuthService;
+  late JurnalSyncService originalJurnalSyncService;
+
+  setUpAll(() {
+    originalOfflineAuthService = OfflineAuthService.instance;
+    originalJurnalSyncService = JurnalSyncService.instance;
+  });
   setUp(() {
     ApiConfig.client = FakePklTrackApi().createClient();
+    OfflineAuthService.instance = createApiOnlyOfflineAuthService();
+    final journalRepository = _EmptyOfflineJournalRepository();
+    JurnalService.localRepositoryForTesting = journalRepository;
+    JurnalSyncService.instanceForTesting = JurnalSyncService(
+      repository: journalRepository,
+    );
   });
-  tearDown(ApiConfig.resetClient);
-
+  tearDown(() {
+    ApiConfig.resetClient();
+    OfflineAuthService.instance = originalOfflineAuthService;
+    JurnalService.localRepositoryForTesting = OfflineJournalRepository.instance;
+    JurnalSyncService.instanceForTesting = originalJurnalSyncService;
+  });
   test('jadwal pengisian berlaku Senin sampai Jumat', () {
     expect(JadwalPklService.isHariWajib(DateTime(2026, 10, 5)), isTrue);
     expect(JadwalPklService.isHariWajib(DateTime(2026, 10, 9)), isTrue);
@@ -572,6 +594,7 @@ void main() {
         expect(find.text('Validasi'), findsNothing);
         expect(find.text('Lihat & Validasi'), findsNothing);
       }
+
       await tester.pageBack();
       await tester.pumpAndSettle();
     }
@@ -754,4 +777,12 @@ Future<void> _loginAsAdmin(WidgetTester tester) async {
   await tester.enterText(find.byType(TextField).at(1), 'admin123');
   await tester.tap(find.text('LOGIN'));
   await tester.pumpAndSettle();
+}
+
+class _EmptyOfflineJournalRepository extends OfflineJournalRepository {
+  @override
+  Future<List<Map<String, Object?>>> jurnalSiswa(int userId) async => [];
+
+  @override
+  Future<List<Map<String, Object?>>> antrean({int? userId}) async => [];
 }

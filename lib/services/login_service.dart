@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/user_model.dart';
 import 'api_config.dart';
+import 'api_exceptions.dart';
 
 class LoginService {
   static const Duration timeout = Duration(seconds: 15);
@@ -90,16 +91,12 @@ class LoginService {
     } on FormatException {
       rethrow;
     } on TimeoutException {
-      throw const FormatException(
+      throw const ApiUnavailableException(
         'Server tidak merespons. Periksa Apache/XAMPP.',
       );
     } on http.ClientException {
-      throw const FormatException(
+      throw const ApiUnavailableException(
         'Tidak dapat terhubung ke API. Periksa Apache/XAMPP dan izin CORS.',
-      );
-    } catch (_) {
-      throw const FormatException(
-        'Tidak dapat terhubung ke server. Periksa XAMPP.',
       );
     }
   }

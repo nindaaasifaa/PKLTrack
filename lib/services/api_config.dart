@@ -4,19 +4,21 @@ import 'package:http/http.dart' as http;
 class ApiConfig {
   ApiConfig._();
 
-  static http.Client _client = http.Client();
+  static http.Client? _client;
 
-  static http.Client get client => _client;
+  static http.Client get client => _client ??= http.Client();
 
   @visibleForTesting
   static set client(http.Client value) {
+    if (!identical(_client, value)) _client?.close();
     _client = value;
   }
 
   @visibleForTesting
   static void resetClient() {
-    _client.close();
-    _client = http.Client();
+    final previousClient = _client;
+    _client = null;
+    previousClient?.close();
   }
 
   static String get _host =>

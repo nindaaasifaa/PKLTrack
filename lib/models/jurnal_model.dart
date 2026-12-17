@@ -7,6 +7,8 @@ class JurnalModel {
     required this.activity,
     required this.status,
     this.idJurnal,
+    this.localId,
+    this.syncState,
     this.studentName = 'Siswa PKL',
     this.className,
     this.imagePath,
@@ -18,6 +20,8 @@ class JurnalModel {
   final String activity;
   final String status;
   final int? idJurnal;
+  final String? localId;
+  final String? syncState;
   final String studentName;
   final String? className;
   final String? imagePath;
@@ -26,6 +30,8 @@ class JurnalModel {
 
   factory JurnalModel.fromJson(Map<String, dynamic> json) => JurnalModel(
     idJurnal: json['idJurnal'] as int?,
+    localId: json['localId'] as String?,
+    syncState: json['syncState'] as String?,
     date: json['date'] as String,
     activity: json['activity'] as String,
     status: json['status'] as String,
@@ -43,6 +49,8 @@ class JurnalModel {
     'activity': activity,
     'status': status,
     'idJurnal': idJurnal,
+    'localId': localId,
+    'syncState': syncState,
     'studentName': studentName,
     'className': className,
     'imagePath': imagePath,

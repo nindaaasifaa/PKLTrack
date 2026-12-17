@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../models/jurnal_model.dart';
@@ -42,7 +44,7 @@ class _DashboardGuruState extends State<DashboardGuru> {
   @override
   void initState() {
     super.initState();
-    FotoProfilService.bindUser(widget.user);
+    unawaited(FotoProfilService.bindUser(widget.user));
     _jurnals = const [];
     JurnalService.clearCache();
     _searchController = TextEditingController();
@@ -51,12 +53,7 @@ class _DashboardGuruState extends State<DashboardGuru> {
 
   Future<void> _loadJournals() async {
     final token = widget.user.authToken;
-    if (token == null || token.isEmpty) {
-      _showJournalLoadError(
-        'Sesi login tidak tersedia. Silakan login kembali.',
-      );
-      return;
-    }
+    if (token == null || token.isEmpty) return;
 
     try {
       final journals = await JurnalService.muatDariApi(token: token);

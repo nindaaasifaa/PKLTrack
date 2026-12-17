@@ -96,6 +96,7 @@ void main() {
     () async {
       final journal = await JurnalApiService.createJournal(
         token: 'fake-siswa-token',
+        clientRequestId: '00000000-0000-4000-8000-000000000001',
         date: DateTime(2026, 12, 6),
         activity: 'Jurnal dari API',
         classId: 1,
@@ -120,6 +121,7 @@ void main() {
       await expectLater(
         JurnalApiService.createJournal(
           token: 'fake-siswa-token',
+          clientRequestId: '00000000-0000-4000-8000-000000000002',
           date: DateTime(2026, 12, 6),
           activity: 'Kegiatan',
           classId: 1,
@@ -131,6 +133,7 @@ void main() {
       await expectLater(
         JurnalApiService.createJournal(
           token: 'fake-siswa-token',
+          clientRequestId: '00000000-0000-4000-8000-000000000003',
           date: DateTime(2026, 12, 6),
           activity: 'Kegiatan',
           classId: 1,

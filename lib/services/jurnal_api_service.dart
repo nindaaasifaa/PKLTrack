@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 
 import '../models/jurnal_model.dart';
 import 'api_config.dart';
+import 'api_exceptions.dart';
+import 'journal_operation_id.dart';
 
 class JurnalClassOption {
   const JurnalClassOption({required this.id, required this.name});
@@ -79,12 +81,12 @@ class JurnalApiService {
       rethrow;
     } on TimeoutException {
       _logTransportFailure('GET', endpoint, 'request timed out');
-      throw const FormatException(
+      throw const ApiUnavailableException(
         'Server kelas tidak merespons. Periksa Apache/XAMPP.',
       );
     } on http.ClientException catch (error) {
       _logTransportFailure('GET', endpoint, error.message);
-      throw const FormatException(
+      throw const ApiUnavailableException(
         'Tidak dapat memuat kelas dari server. Periksa koneksi dan CORS.',
       );
     }
@@ -114,12 +116,12 @@ class JurnalApiService {
       rethrow;
     } on TimeoutException {
       _logTransportFailure('GET', endpoint, 'request timed out');
-      throw const FormatException(
+      throw const ApiUnavailableException(
         'Server jurnal tidak merespons. Periksa Apache/XAMPP.',
       );
     } on http.ClientException catch (error) {
       _logTransportFailure('GET', endpoint, error.message);
-      throw const FormatException(
+      throw const ApiUnavailableException(
         'Tidak dapat memuat jurnal dari server. Periksa koneksi dan CORS.',
       );
     }
@@ -189,6 +191,7 @@ class JurnalApiService {
 
   static Future<JurnalModel> createJournal({
     required String token,
+    required String clientRequestId,
     required DateTime date,
     required String activity,
     required int classId,
@@ -201,6 +204,9 @@ class JurnalApiService {
     if (activity.trim().isEmpty) {
       throw const FormatException('Kegiatan PKL wajib diisi.');
     }
+    if (!isJournalOperationId(clientRequestId)) {
+      throw const FormatException('ID operasi jurnal tidak valid.');
+    }
 
     final endpoint = ApiConfig.endpoint('api/jurnal.php');
     final request = http.MultipartRequest('POST', endpoint)
@@ -212,6 +218,7 @@ class JurnalApiService {
         'tanggal': _formatDateForApi(date),
         'kegiatan': activity.trim(),
         'kelas_id': classId.toString(),
+        'client_request_id': clientRequestId,
       })
       ..files.add(
         http.MultipartFile.fromBytes('foto', photoBytes, filename: photoName),
@@ -224,6 +231,18 @@ class JurnalApiService {
           .timeout(_timeout);
       final response = await http.Response.fromStream(streamedResponse)
           .timeout(_timeout);
+      if (response.statusCode >= 400 && response.statusCode < 500) {
+        throw ApiResponseException(
+          response.statusCode,
+          _responseMessage(response.body) ??
+              'Permintaan jurnal ditolak (${response.statusCode}).',
+        );
+      }
+      if (response.statusCode >= 500) {
+        throw const ApiUnavailableException(
+          'Server jurnal sementara tidak tersedia.',
+        );
+      }
       final data = _decodeResponse(
         response,
         endpoint: endpoint,
@@ -239,12 +258,12 @@ class JurnalApiService {
       rethrow;
     } on TimeoutException {
       _logTransportFailure('POST', endpoint, 'request timed out');
-      throw const FormatException(
+      throw const ApiUnavailableException(
         'Server tidak merespons saat menyimpan jurnal.',
       );
     } on http.ClientException catch (error) {
       _logTransportFailure('POST', endpoint, error.message);
-      throw const FormatException(
+      throw const ApiUnavailableException(
         'Tidak dapat mengirim jurnal. Periksa koneksi server dan CORS.',
       );
     }
@@ -351,6 +370,19 @@ class JurnalApiService {
     if (value is int) return value;
     if (value is num) return value.toInt();
     return int.tryParse(value?.toString() ?? '');
+  }
+
+  static String? _responseMessage(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final message = decoded['pesan']?.toString().trim();
+        return message == null || message.isEmpty ? null : message;
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
   }
 
   static String _displayStatus(String status) {

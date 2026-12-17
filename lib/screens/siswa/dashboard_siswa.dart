@@ -85,20 +85,20 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
             ),
           ),
           IconButton(
-              tooltip: 'Profil Siswa',
-              icon: const ProfilePhotoAvatar(
-                radius: 14,
-                fallbackColor: AppTheme.onPrimary,
-                iconSize: 19,
-              ),
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => ProfilSiswa(user: widget.user),
-                  ),
-                );
-              },
+            tooltip: 'Profil Siswa',
+            icon: const ProfilePhotoAvatar(
+              radius: 14,
+              fallbackColor: AppTheme.onPrimary,
+              iconSize: 19,
+            ),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => ProfilSiswa(user: widget.user),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -338,6 +338,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                 activity: journal.activity,
                 status: journal.status,
                 imagePath: journal.imagePath,
+                imageBytes: journal.imageBytes,
               ),
             ),
           );
@@ -354,9 +355,8 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
       await FotoProfilService.pilihDariGaleri(user: widget.user);
     } on FormatException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } catch (_) {
       if (mounted) {

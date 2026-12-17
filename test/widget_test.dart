@@ -167,7 +167,19 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(home: ValidasiJurnal(jurnalIndex: 0, jurnal: journal)),
+      MaterialApp(
+        home: ValidasiJurnal(
+          user: const UserModel(
+            idUser: 2,
+            name: 'Guru',
+            username: 'guru',
+            role: 'guru',
+            authToken: 'fake-guru-token',
+          ),
+          jurnalIndex: 0,
+          jurnal: journal,
+        ),
+      ),
     );
 
     final image = tester.widget<Image>(find.byType(Image));

@@ -6,6 +6,12 @@ import 'package:http/testing.dart';
 class FakePklTrackApi {
   int _nextId = 4;
   int _nextJournalId = 10;
+  int _nextClassId = 3;
+  final Map<int, Map<String, dynamic>> _validations = {};
+  final List<Map<String, dynamic>> _classes = [
+    {'id_kelas': 1, 'nama': 'X RPL 1'},
+    {'id_kelas': 2, 'nama': 'XI RPL 1'},
+  ];
   final List<Map<String, dynamic>> _journals = [
     {
       'id_jurnal': 1,
@@ -70,6 +76,8 @@ class FakePklTrackApi {
     ),
   };
 
+  int get validationCount => _validations.length;
+
   http.Client createClient() => MockClient(_handle);
 
   Future<http.Response> _handle(http.Request request) async {
@@ -82,14 +90,12 @@ class FakePklTrackApi {
         return _register(request);
       case '/pkltrack_api/api/jurnal.php':
         return _journalsApi(request);
+      case '/pkltrack_api/api/validasi.php':
+        return _validationApi(request);
       case '/pkltrack_api/api/kelas.php':
         return _classesApi(request);
       case '/pkltrack_api/api/admin/classes.php':
-        if (!_isAdmin(request)) return _unauthorized();
-        return _success([
-          {'id_kelas': 1, 'nama': 'X RPL 1'},
-          {'id_kelas': 2, 'nama': 'XI RPL 1'},
-        ]);
+        return _adminClasses(request);
       case '/pkltrack_api/api/admin/users.php':
         return _adminUsers(request);
       default:
@@ -167,7 +173,12 @@ class FakePklTrackApi {
       final journals = role == 'siswa'
           ? _journals.where((journal) => journal['id_user'] == 1).toList()
           : _journals;
-      return _success(journals);
+      return _success(
+        journals.map((journal) {
+          final validation = _validations[journal['id_jurnal']];
+          return {...journal, 'komentar': validation?['komentar']};
+        }).toList(),
+      );
     }
 
     if (request.method != 'POST' || role != 'siswa') {
@@ -193,6 +204,43 @@ class FakePklTrackApi {
     };
     _journals.insert(0, created);
     return _success(created, statusCode: 201);
+  }
+
+  http.Response _validationApi(http.Request request) {
+    final account = _accountForToken(request);
+    if (account == null || account.role != 'guru') return _unauthorized();
+    if (request.method != 'POST') {
+      return _failure(405, 'Metode request tidak diizinkan.');
+    }
+
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    final journalId = body['id_jurnal'] as int?;
+    final teacherId = body['id_guru'] as int?;
+    final status = body['status'] as String?;
+    final comment = body['komentar'] as String?;
+    Map<String, dynamic>? journal;
+    for (final candidate in _journals) {
+      if (candidate['id_jurnal'] == journalId) {
+        journal = candidate;
+        break;
+      }
+    }
+    if (journal == null ||
+        teacherId != account.id ||
+        !const {'disetujui', 'ditolak'}.contains(status) ||
+        comment == null) {
+      return _failure(400, 'Data validasi tidak valid.');
+    }
+
+    final validation = {
+      'id_jurnal': journalId,
+      'id_guru': teacherId,
+      'status': status,
+      'komentar': comment,
+    };
+    _validations[journalId!] = validation;
+    journal['status'] = status;
+    return _success(validation);
   }
 
   http.Response _classesApi(http.Request request) {
@@ -284,6 +332,29 @@ class FakePklTrackApi {
       default:
         return _failure(405, 'Metode request tidak diizinkan.');
     }
+  }
+
+  http.Response _adminClasses(http.Request request) {
+    if (!_isAdmin(request)) return _unauthorized();
+    if (request.method == 'GET') return _success(_classes);
+    if (request.method != 'POST') {
+      return _failure(405, 'Metode request tidak diizinkan.');
+    }
+
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    final name = body['nama']?.toString().trim() ?? '';
+    if (name.isEmpty || name.length > 100) {
+      return _failure(400, 'Nama kelas tidak valid.');
+    }
+    if (_classes.any(
+      (item) => item['nama'].toString().toLowerCase() == name.toLowerCase(),
+    )) {
+      return _failure(409, 'Nama kelas sudah tersedia.');
+    }
+
+    final created = {'id_kelas': _nextClassId++, 'nama': name};
+    _classes.add(created);
+    return _success(created, statusCode: 201);
   }
 
   _FakeAccount _fromBody(Map<String, dynamic> body) {

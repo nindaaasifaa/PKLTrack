@@ -64,6 +64,29 @@ class AdminUserService {
         .toList(growable: false);
   }
 
+  static Future<AdminClassOption> createClass({
+    required String token,
+    required String name,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty || trimmedName.length > 100) {
+      throw const FormatException(
+        'Nama kelas wajib diisi dan maksimal 100 karakter.',
+      );
+    }
+
+    final data = await _request(
+      method: 'POST',
+      token: token,
+      path: 'api/admin/classes.php',
+      body: {'nama': trimmedName},
+    );
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Data kelas dari server tidak valid.');
+    }
+    return AdminClassOption.fromJson(data);
+  }
+
   static Future<UserModel> createUser({
     required String token,
     required String name,

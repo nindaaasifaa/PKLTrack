@@ -100,22 +100,40 @@ class JurnalService {
 
   static Future<void> validasiJurnal({
     required int index,
+    required String token,
+    required int teacherId,
     required String status,
     required String comment,
   }) async {
+    if (index < 0 || index >= _jurnals.length) {
+      throw RangeError.index(index, _jurnals, 'index');
+    }
     final jurnal = _jurnals[index];
+    final journalId = jurnal.idJurnal;
+    if (journalId == null) {
+      throw StateError('ID jurnal tidak tersedia dari server.');
+    }
+
+    final normalizedStatus = status.toLowerCase();
+    await JurnalApiService.saveValidation(
+      token: token,
+      journalId: journalId,
+      teacherId: teacherId,
+      status: normalizedStatus,
+      comment: comment,
+    );
+
     final updatedJournals = List<JurnalModel>.of(_jurnals);
     updatedJournals[index] = JurnalModel(
       date: jurnal.date,
       activity: jurnal.activity,
-      status: status,
+      status: normalizedStatus[0].toUpperCase() + normalizedStatus.substring(1),
       studentName: jurnal.studentName,
       className: jurnal.className,
       imagePath: jurnal.imagePath,
       imageBytes: jurnal.imageBytes,
       comment: comment,
     );
-    await _saveJournals(updatedJournals);
     _jurnals
       ..clear()
       ..addAll(updatedJournals);

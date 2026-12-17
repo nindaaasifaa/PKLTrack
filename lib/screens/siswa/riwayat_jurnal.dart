@@ -96,6 +96,7 @@ class _RiwayatJurnalState extends State<RiwayatJurnal> {
                 activity: journal.activity,
                 status: journal.status,
                 imagePath: journal.imagePath,
+                imageBytes: journal.imageBytes,
               ),
             ),
           );

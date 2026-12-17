@@ -1,19 +1,20 @@
-import 'dart:io';
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/jurnal_model.dart';
+import '../../models/user_model.dart';
 import '../../services/jurnal_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/jurnal_photo.dart';
 
 class ValidasiJurnal extends StatefulWidget {
   const ValidasiJurnal({
+    required this.user,
     required this.jurnalIndex,
     required this.jurnal,
     super.key,
   });
 
+  final UserModel user;
   final int jurnalIndex;
   final JurnalModel jurnal;
 
@@ -136,24 +137,9 @@ class _ValidasiJurnalState extends State<ValidasiJurnal> {
   }
 
   Widget _buildPhoto() {
-    final imageBytes = widget.jurnal.imageBytes;
-    if (imageBytes != null) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.memory(
-          imageBytes,
-          height: 200,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => const SizedBox(
-            height: 170,
-            child: Center(child: Text('Foto tidak tersedia')),
-          ),
-        ),
-      );
-    }
-
     final imagePath = widget.jurnal.imagePath;
-    if (imagePath == null) {
+    final imageBytes = widget.jurnal.imageBytes;
+    if (imagePath == null && imageBytes == null) {
       return Container(
         height: 170,
         alignment: Alignment.center,
@@ -172,27 +158,13 @@ class _ValidasiJurnalState extends State<ValidasiJurnal> {
       );
     }
 
-    if (kIsWeb || imagePath.startsWith('http')) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          imagePath,
-          height: 200,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => const SizedBox(
-            height: 170,
-            child: Center(child: Text('Foto tidak tersedia')),
-          ),
-        ),
-      );
-    }
-
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: Image.file(
-        File(imagePath),
+      child: JurnalPhoto(
+        imagePath: imagePath,
+        imageBytes: imageBytes,
         height: 200,
-        fit: BoxFit.cover,
+        errorMessage: 'Foto tidak tersedia',
         errorBuilder: (context, error, stackTrace) => const SizedBox(
           height: 170,
           child: Center(child: Text('Foto tidak tersedia')),
@@ -224,6 +196,8 @@ class _ValidasiJurnalState extends State<ValidasiJurnal> {
     try {
       await JurnalService.validasiJurnal(
         index: widget.jurnalIndex,
+        token: widget.user.authToken ?? '',
+        teacherId: widget.user.idUser ?? 0,
         status: status,
         comment: _commentController.text.trim(),
       );

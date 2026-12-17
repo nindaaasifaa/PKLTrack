@@ -62,6 +62,36 @@ void main() {
   });
 
   test(
+    'validasi dikirim ke API dan dapat dimuat kembali tanpa duplikasi',
+    () async {
+      final api = FakePklTrackApi();
+      ApiConfig.client = api.createClient();
+
+      await JurnalApiService.saveValidation(
+        token: 'fake-guru-token',
+        journalId: 1,
+        teacherId: 2,
+        status: 'disetujui',
+        comment: 'Kegiatan sudah sesuai.',
+      );
+      await JurnalApiService.saveValidation(
+        token: 'fake-guru-token',
+        journalId: 1,
+        teacherId: 2,
+        status: 'ditolak',
+        comment: 'Mohon lengkapi dokumentasi.',
+      );
+
+      final journals = await JurnalApiService.listJournals(
+        token: 'fake-guru-token',
+      );
+      expect(api.validationCount, 1);
+      expect(journals.first.status, 'Ditolak');
+      expect(journals.first.comment, 'Mohon lengkapi dokumentasi.');
+    },
+  );
+
+  test(
     'pembuatan jurnal mengirim kelas dan foto melalui multipart API',
     () async {
       final journal = await JurnalApiService.createJournal(

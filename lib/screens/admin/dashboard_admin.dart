@@ -128,7 +128,10 @@ class _DashboardAdminState extends State<DashboardAdmin> {
           _MenuRow(
             icon: Icons.class_outlined,
             title: 'Kelola Kelas',
-            onTap: () => _open(context, const KelolaKelas()),
+            onTap: () => _open(
+              context,
+              KelolaKelas(adminToken: widget.user.authToken ?? ''),
+            ),
           ),
           _MenuRow(
             icon: Icons.menu_book_outlined,

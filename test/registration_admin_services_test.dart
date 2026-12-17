@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_application_1/screens/admin/kelola_kelas.dart';
 import 'package:flutter_application_1/screens/admin/kelola_user.dart';
 import 'package:flutter_application_1/services/admin_user_service.dart';
 import 'package:flutter_application_1/services/api_config.dart';
@@ -137,6 +138,54 @@ void main() {
       ),
       throwsA(isA<FormatException>()),
     );
+  });
+
+  test(
+    'Admin creates classes through the classes API without duplicates',
+    () async {
+      const token = 'fake-admin-token';
+
+      final created = await AdminUserService.createClass(
+        token: token,
+        name: 'X DKV 1',
+      );
+      expect(created.name, 'X DKV 1');
+      expect(created.id, 3);
+      expect(
+        (await AdminUserService.listClasses(token)).map((item) => item.name),
+        contains('X DKV 1'),
+      );
+
+      await expectLater(
+        AdminUserService.createClass(token: token, name: 'x dkv 1'),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            'Nama kelas sudah tersedia.',
+          ),
+        ),
+      );
+    },
+  );
+
+  testWidgets('Kelola Kelas menampilkan data API dan menyimpan kelas baru', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: KelolaKelas(adminToken: 'fake-admin-token')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('X RPL 1'), findsOneWidget);
+    await tester.tap(find.text('Tambah Kelas'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'X DKV 1');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kelas berhasil ditambahkan.'), findsOneWidget);
+    expect(find.text('X DKV 1'), findsOneWidget);
   });
 
   testWidgets('form Admin menolak username dan email duplikat', (

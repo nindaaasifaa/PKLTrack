@@ -1,9 +1,9 @@
-import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../widgets/jurnal_photo.dart';
 
 class DetailJurnal extends StatelessWidget {
   const DetailJurnal({
@@ -11,6 +11,7 @@ class DetailJurnal extends StatelessWidget {
     required this.activity,
     required this.status,
     this.imagePath,
+    this.imageBytes,
     super.key,
   });
 
@@ -18,6 +19,7 @@ class DetailJurnal extends StatelessWidget {
   final String activity;
   final String status;
   final String? imagePath;
+  final Uint8List? imageBytes;
 
   @override
   Widget build(BuildContext context) {
@@ -36,29 +38,17 @@ class DetailJurnal extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text('Status: $status'),
-            if (imagePath != null) ...[
+            if (imagePath != null || imageBytes != null) ...[
               const SizedBox(height: 16),
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
-                child: kIsWeb || imagePath!.startsWith('http')
-                    ? Image.network(
-                        imagePath!,
-                        height: 220,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const Text(
-                          'Foto dokumentasi tidak dapat ditampilkan.',
-                        ),
-                      )
-                    : Image.file(
-                        File(imagePath!),
-                        height: 220,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const Text(
-                          'Foto dokumentasi tidak dapat ditampilkan.',
-                        ),
-                      ),
+                child: JurnalPhoto(
+                  imagePath: imagePath,
+                  imageBytes: imageBytes,
+                  height: 220,
+                  width: double.infinity,
+                  errorMessage: 'Foto dokumentasi tidak dapat ditampilkan.',
+                ),
               ),
             ],
           ],

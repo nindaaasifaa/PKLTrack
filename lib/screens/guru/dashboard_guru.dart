@@ -607,7 +607,11 @@ class _DashboardGuruState extends State<DashboardGuru> {
     final wasUpdated = await Navigator.push<bool>(
       context,
       MaterialPageRoute<bool>(
-        builder: (_) => ValidasiJurnal(jurnalIndex: index, jurnal: journal),
+        builder: (_) => ValidasiJurnal(
+          user: widget.user,
+          jurnalIndex: index,
+          jurnal: journal,
+        ),
       ),
     );
     if (wasUpdated == true && mounted) {

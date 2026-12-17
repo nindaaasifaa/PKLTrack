@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../../models/jurnal_model.dart';
 import '../../services/admin_data_service.dart';
 import '../../services/jurnal_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/jurnal_photo.dart';
 
 class JurnalAdmin extends StatelessWidget {
   const JurnalAdmin({super.key});
@@ -80,17 +79,17 @@ class _JournalTile extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(journal.activity),
-            if (journal.imagePath != null) ...[
+            if (journal.imagePath != null || journal.imageBytes != null) ...[
               const SizedBox(height: 10),
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: Image.file(
-                  File(journal.imagePath!),
+                child: JurnalPhoto(
+                  imagePath: journal.imagePath,
+                  imageBytes: journal.imageBytes,
                   height: 180,
                   width: double.infinity,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) =>
-                      const Text('Foto dokumentasi tidak dapat ditampilkan.'),
+                  errorMessage: 'Foto dokumentasi tidak dapat ditampilkan.',
                 ),
               ),
             ],

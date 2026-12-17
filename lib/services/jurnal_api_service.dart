@@ -125,6 +125,68 @@ class JurnalApiService {
     }
   }
 
+  static Future<void> saveValidation({
+    required String token,
+    required int journalId,
+    required int teacherId,
+    required String status,
+    required String comment,
+  }) async {
+    if (journalId < 1 || teacherId < 1) {
+      throw const FormatException('Identitas jurnal atau Guru tidak valid.');
+    }
+    if (!const {'disetujui', 'ditolak'}.contains(status)) {
+      throw const FormatException('Status validasi tidak valid.');
+    }
+
+    final endpoint = ApiConfig.endpoint('api/validasi.php');
+    _logRequest('POST', endpoint);
+    try {
+      final response = await ApiConfig.client
+          .post(
+            endpoint,
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'id_jurnal': journalId,
+              'id_guru': teacherId,
+              'status': status,
+              'komentar': comment,
+            }),
+          )
+          .timeout(_timeout);
+      final data = _decodeResponse(
+        response,
+        endpoint: endpoint,
+        method: 'POST',
+      );
+      if (data is! Map<String, dynamic> ||
+          _parseInt(data['id_jurnal']) != journalId ||
+          _parseInt(data['id_guru']) != teacherId ||
+          data['status'] != status ||
+          data['komentar'] != comment) {
+        throw const FormatException(
+          'Respons penyimpanan validasi dari server tidak sesuai.',
+        );
+      }
+    } on FormatException {
+      rethrow;
+    } on TimeoutException {
+      _logTransportFailure('POST', endpoint, 'request timed out');
+      throw const FormatException(
+        'Server tidak merespons saat menyimpan validasi.',
+      );
+    } on http.ClientException catch (error) {
+      _logTransportFailure('POST', endpoint, error.message);
+      throw const FormatException(
+        'Tidak dapat mengirim validasi. Periksa koneksi server dan CORS.',
+      );
+    }
+  }
+
   static Future<JurnalModel> createJournal({
     required String token,
     required DateTime date,

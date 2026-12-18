@@ -1,10 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../models/jurnal_model.dart';
 import '../../models/user_model.dart';
-import '../../services/api_exceptions.dart';
 import '../../services/jurnal_service.dart';
-import '../../services/jurnal_sync_service.dart';
 import '../../theme/app_theme.dart';
 import 'detail_jurnal.dart';
 
@@ -31,35 +31,7 @@ class _RiwayatJurnalState extends State<RiwayatJurnal> {
     if (userId == null) {
       throw const FormatException('Identitas akun tidak tersedia.');
     }
-    final token = widget.user.authToken;
-    try {
-      if (token != null && token.isNotEmpty) {
-        await JurnalSyncService.instance.syncForUser(
-          userId: userId,
-          token: token,
-        );
-      }
-      return await JurnalService.muatJurnalSiswa(userId: userId, token: token);
-    } on ApiUnavailableException catch (error) {
-      _showOfflineMessage(error.message);
-      return JurnalService.muatJurnalSiswaLokal(userId);
-    } on FormatException catch (error) {
-      _showOfflineMessage(error.message);
-      return JurnalService.muatJurnalSiswaLokal(userId);
-    }
-  }
-
-  void _showOfflineMessage(String message) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Menampilkan jurnal tersimpan pada perangkat. $message',
-          ),
-        ),
-      );
-    });
+    return JurnalService.muatJurnalSiswaLokal(userId);
   }
 
   @override
@@ -118,21 +90,28 @@ class _RiwayatJurnalState extends State<RiwayatJurnal> {
           child: Text('${journal.date}  •  ${journal.status}'),
         ),
         trailing: Icon(Icons.chevron_right, color: statusColor),
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => DetailJurnal(
-                date: journal.date,
-                activity: journal.activity,
-                status: journal.status,
-                imagePath: journal.imagePath,
-                imageBytes: journal.imageBytes,
-              ),
-            ),
-          );
-        },
+        onTap: () => unawaited(_openJournal(journal)),
       ),
     );
+  }
+
+  Future<void> _openJournal(JurnalModel journal) async {
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => DetailJurnal(
+          date: journal.date,
+          activity: journal.activity,
+          status: journal.status,
+          imagePath: journal.imagePath,
+          imageBytes: journal.imageBytes,
+          user: widget.user,
+          jurnal: journal,
+        ),
+      ),
+    );
+    if (updated == true && mounted) {
+      setState(() => _journalsFuture = _loadJournals());
+    }
   }
 }

@@ -7,7 +7,6 @@ import '../../services/foto_profil_service.dart';
 import '../../services/login_service.dart';
 import '../../services/nama_profil_akun_service.dart';
 import '../../services/nama_profil_siswa_service.dart';
-import '../../services/offline_auth_service.dart';
 import '../../theme/app_theme.dart';
 import '../admin/dashboard_admin.dart';
 import '../guru/dashboard_guru.dart';
@@ -15,7 +14,9 @@ import '../siswa/dashboard_siswa.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({this.initialUsername, super.key});
+
+  final String? initialUsername;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -27,6 +28,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool isPasswordVisible = false;
   bool _isLoggingIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    usernameController.text = widget.initialUsername ?? '';
+  }
 
   @override
   void dispose() {
@@ -49,35 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoggingIn = true);
     try {
       UserModel user;
-      try {
-        final authenticatedUser = await LoginService.login(
-          username: username,
-          password: password,
-        );
-        var offlineLoginPrepared = false;
-        try {
-          await OfflineAuthService.instance.rememberSuccessfulOnlineLogin(
-            user: authenticatedUser,
-            password: password,
-          );
-          offlineLoginPrepared = true;
-        } on OfflineAuthStorageException catch (error) {
-          if (mounted) _showLoginError(error.message);
-        }
-        try {
-          user = await FotoProfilService.muatProfilTerbaru(authenticatedUser);
-        } on ApiUnavailableException {
-          user = authenticatedUser;
-        }
-        if (offlineLoginPrepared) {
-          await OfflineAuthService.instance.updateCachedAccountProfile(user);
-        }
-      } on ApiUnavailableException {
-        user = await OfflineAuthService.instance.loginOffline(
-          username: username,
-          password: password,
-        );
-      }
+      user = await LoginService.login(username: username, password: password);
       if (!mounted) return;
       await FotoProfilService.bindUser(user);
       if (!mounted) return;
@@ -101,13 +80,11 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      Navigator.pushReplacement(
+      Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute<void>(builder: (_) => dashboard),
+        (route) => false,
       );
-    } on ApiUnavailableException catch (error) {
-      if (!mounted) return;
-      _showLoginError(error.message);
     } on FormatException catch (error) {
       if (!mounted) return;
       _showLoginError(error.message);
@@ -116,7 +93,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _showLoginError(error.message);
     } catch (_) {
       if (!mounted) return;
-      _showLoginError('Login gagal. Periksa respons server.');
+      _showLoginError('Login gagal. Periksa data akun lokal.');
     } finally {
       if (mounted) setState(() => _isLoggingIn = false);
     }

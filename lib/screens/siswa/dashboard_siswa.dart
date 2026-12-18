@@ -4,11 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../models/jurnal_model.dart';
 import '../../models/user_model.dart';
-import '../../services/api_exceptions.dart';
 import '../../services/foto_profil_service.dart';
 import '../../services/jadwal_pkl_service.dart';
 import '../../services/jurnal_service.dart';
-import '../../services/jurnal_sync_service.dart';
 import '../../services/nama_profil_siswa_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/profile_widgets.dart';
@@ -34,7 +32,6 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
     super.initState();
     unawaited(FotoProfilService.bindUser(widget.user));
     _jurnals = const [];
-    JurnalService.clearCache();
     _loadJournals();
   }
 
@@ -44,29 +41,10 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
       _showJournalLoadError('Identitas akun tidak tersedia.');
       return;
     }
-    final token = widget.user.authToken;
     try {
-      if (token != null && token.isNotEmpty) {
-        await JurnalSyncService.instance.syncForUser(
-          userId: userId,
-          token: token,
-        );
-      }
-      final journals = await JurnalService.muatJurnalSiswa(
-        userId: userId,
-        token: token,
-      );
+      final journals = await JurnalService.muatJurnalSiswaLokal(userId);
       if (mounted) setState(() => _jurnals = journals);
-    } on ApiUnavailableException catch (error) {
-      final localJournals = await JurnalService.muatJurnalSiswaLokal(userId);
-      if (mounted) setState(() => _jurnals = localJournals);
-      _showJournalLoadError(
-        'Server tidak tersedia. Menampilkan jurnal tersimpan pada perangkat. '
-        '${error.message}',
-      );
     } on FormatException catch (error) {
-      final localJournals = await JurnalService.muatJurnalSiswaLokal(userId);
-      if (mounted) setState(() => _jurnals = localJournals);
       _showJournalLoadError(error.message);
     }
   }
@@ -349,20 +327,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
           ),
         ),
         trailing: const Icon(Icons.chevron_right, color: AppTheme.muted),
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => DetailJurnal(
-                date: journal.date,
-                activity: journal.activity,
-                status: journal.status,
-                imagePath: journal.imagePath,
-                imageBytes: journal.imageBytes,
-              ),
-            ),
-          );
-        },
+        onTap: () => unawaited(_openJournal(journal)),
       ),
     );
   }
@@ -396,6 +361,27 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
     );
     if (wasSaved == true && mounted) {
       setState(() => _jurnals = JurnalService.semuaJurnal);
+    }
+  }
+
+  Future<void> _openJournal(JurnalModel journal) async {
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => DetailJurnal(
+          date: journal.date,
+          activity: journal.activity,
+          status: journal.status,
+          imagePath: journal.imagePath,
+          imageBytes: journal.imageBytes,
+          user: widget.user,
+          jurnal: journal,
+        ),
+      ),
+    );
+    if (updated == true && mounted) {
+      await _loadJournals();
+      if (mounted) setState(() {});
     }
   }
 

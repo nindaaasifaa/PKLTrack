@@ -1,13 +1,11 @@
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'admin_data_service.dart';
+import 'local_persistence_sqlite.dart';
 
 class NamaProfilAkunService {
   NamaProfilAkunService._();
 
-  static const String _guruKey = 'nama_profil_guru';
-  static const String _adminKey = 'nama_profil_admin';
-  static const String _guruUsernameKey = 'username_profil_guru';
-  static const String _adminUsernameKey = 'username_profil_admin';
   static final ValueNotifier<String> namaGuru = ValueNotifier('Bapak/Ibu Guru');
   static final ValueNotifier<String> namaAdmin = ValueNotifier('Admin PKL');
   static final ValueNotifier<String> usernameGuru = ValueNotifier('guru');
@@ -25,44 +23,22 @@ class NamaProfilAkunService {
     _ => throw ArgumentError.value(role, 'role', 'Role tidak didukung.'),
   };
 
-  static Future<void> inisialisasi() async {
-    final preferences = await SharedPreferences.getInstance();
-    final savedTeacherName = preferences.getString(_guruKey)?.trim();
-    final savedAdminName = preferences.getString(_adminKey)?.trim();
-    final savedTeacherUsername = preferences
-      .getString(_guruUsernameKey)
-      ?.trim();
-    final savedAdminUsername = preferences.getString(_adminUsernameKey)?.trim();
-    if (savedTeacherName != null && savedTeacherName.isNotEmpty) {
-      namaGuru.value = savedTeacherName;
-    }
-    if (savedAdminName != null && savedAdminName.isNotEmpty) {
-      namaAdmin.value = savedAdminName;
-    }
-    if (savedTeacherUsername != null && savedTeacherUsername.isNotEmpty) {
-      usernameGuru.value = savedTeacherUsername;
-    }
-    if (savedAdminUsername != null && savedAdminUsername.isNotEmpty) {
-      usernameAdmin.value = savedAdminUsername;
-    }
-  }
+  static Future<void> inisialisasi() async {}
 
   static Future<void> ubahNama(String role, String value) async {
     final newName = value.trim();
     if (newName.isEmpty) throw ArgumentError('Nama wajib diisi.');
-
-    final key = switch (role) {
-      'guru' => _guruKey,
-      'admin' => _adminKey,
-      _ => throw ArgumentError.value(role, 'role', 'Role tidak didukung.'),
-    };
-    final saved = await (await SharedPreferences.getInstance()).setString(
-      key,
-      newName,
+    final username = usernameUntukRole(role).value;
+    final database = await LocalDatabase.instance.database;
+    final count = await database.update(
+      'offline_accounts',
+      {'name': newName},
+      where: 'username = ? COLLATE NOCASE AND role = ?',
+      whereArgs: [username, role],
     );
-    if (!saved) throw StateError('Nama gagal disimpan.');
-
+    if (count != 1) throw StateError('Akun lokal tidak ditemukan.');
     untukRole(role).value = newName;
+    await AdminDataService.initialize();
   }
 
   static Future<void> ubahUsername(String role, String value) async {
@@ -71,26 +47,28 @@ class NamaProfilAkunService {
       throw ArgumentError('Username tidak valid.');
     }
 
-    final preferences = await SharedPreferences.getInstance();
-    final studentUsername =
-        preferences.getString('username_profil_siswa')?.trim() ?? 'siswa';
-    final otherUsernames = <String>{
-      studentUsername.toLowerCase(),
-      if (role != 'guru') usernameGuru.value.toLowerCase(),
-      if (role != 'admin') usernameAdmin.value.toLowerCase(),
-    };
-    if (otherUsernames.contains(newUsername.toLowerCase())) {
+    final oldUsername = usernameUntukRole(role).value;
+    final database = await LocalDatabase.instance.database;
+    final duplicate = await database.query(
+      'offline_accounts',
+      columns: ['id_user', 'username'],
+      where: 'username = ? COLLATE NOCASE',
+      whereArgs: [newUsername],
+      limit: 1,
+    );
+    if (duplicate.isNotEmpty &&
+        (duplicate.single['username'] as String).toLowerCase() !=
+            oldUsername.toLowerCase()) {
       throw ArgumentError('Username sudah digunakan.');
     }
-
-    final key = switch (role) {
-      'guru' => _guruUsernameKey,
-      'admin' => _adminUsernameKey,
-      _ => throw ArgumentError.value(role, 'role', 'Role tidak didukung.'),
-    };
-    final saved = await preferences.setString(key, newUsername);
-    if (!saved) throw StateError('Username gagal disimpan.');
-
+    final count = await database.update(
+      'offline_accounts',
+      {'username': newUsername},
+      where: 'username = ? COLLATE NOCASE AND role = ?',
+      whereArgs: [oldUsername, role],
+    );
+    if (count != 1) throw StateError('Akun lokal tidak ditemukan.');
     usernameUntukRole(role).value = newUsername;
+    await AdminDataService.initialize();
   }
 }

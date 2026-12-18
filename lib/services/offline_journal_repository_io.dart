@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:sqflite/sqflite.dart';
 
 import 'local_persistence_sqlite.dart';
@@ -24,47 +22,59 @@ class OfflineJournalRepository {
     required String photoName,
   }) async {
     final db = await _database.database;
-    final createdAt = DateTime.now().toUtc().toIso8601String();
-    final payload = jsonEncode({
-      'operationId': operationId,
+    await db.insert('local_journals', {
+      'local_id': operationId,
+      'server_id': null,
+      'owner_user_id': userId,
+      'validation_teacher_id': null,
       'tanggal': date,
       'kegiatan': activity,
-      'kelas_id': classId,
-      'photo_path': photoPath,
-      'photo_name': photoName,
-    });
+      'status': 'Pending',
+      'student_name': studentName,
+      'class_name': className,
+      'image_path': photoPath,
+      'image_bytes_base64': null,
+      'komentar': '',
+      'validated_at': null,
+      'source': 'device',
+      'sync_state': 'local',
+      'legacy_json': null,
+    }, conflictAlgorithm: ConflictAlgorithm.abort);
+  }
 
-    await db.transaction((transaction) async {
-      await transaction.insert('local_journals', {
-        'local_id': operationId,
-        'server_id': null,
-        'owner_user_id': userId,
-        'tanggal': date,
-        'kegiatan': activity,
-        'status': 'Pending',
-        'student_name': studentName,
-        'class_name': className,
-        'image_path': photoPath,
-        'image_bytes_base64': null,
-        'komentar': '',
-        'source': 'device',
-        'sync_state': 'pending',
-        'legacy_json': null,
-      }, conflictAlgorithm: ConflictAlgorithm.abort);
-      await transaction.insert('sync_outbox', {
-        'operation_id': operationId,
-        'account_user_id': userId,
-        'entity_type': 'journal',
-        'entity_local_id': operationId,
-        'operation_type': 'create',
-        'payload_json': payload,
-        'status': 'pending',
-        'attempt_count': 0,
-        'next_attempt_at': null,
-        'last_error': null,
-        'created_at': createdAt,
-      }, conflictAlgorithm: ConflictAlgorithm.abort);
-    });
+  Future<List<Map<String, Object?>>> semuaJurnal() async {
+    final db = await _database.database;
+    return db.query('local_journals', orderBy: 'tanggal DESC, local_id DESC');
+  }
+
+  Future<void> tambahTanpaPemilik({
+    required String localId,
+    required String date,
+    required String activity,
+    required String status,
+    required String studentName,
+    required String? className,
+    required String imagePath,
+    required String comment,
+  }) async {
+    final db = await _database.database;
+    await db.insert('local_journals', {
+      'local_id': localId,
+      'owner_user_id': null,
+      'validation_teacher_id': null,
+      'tanggal': date,
+      'kegiatan': activity,
+      'status': status,
+      'student_name': studentName,
+      'class_name': className,
+      'image_path': imagePath,
+      'image_bytes_base64': null,
+      'komentar': comment,
+      'validated_at': null,
+      'source': 'device',
+      'sync_state': 'local',
+      'legacy_json': null,
+    }, conflictAlgorithm: ConflictAlgorithm.abort);
   }
 
   Future<List<Map<String, Object?>>> jurnalSiswa(int userId) async {
@@ -90,6 +100,60 @@ class OfflineJournalRepository {
       limit: 1,
     );
     return rows.isEmpty ? null : rows.single['sync_state'] as String?;
+  }
+
+  Future<void> perbaruiJurnal({
+    required int userId,
+    required String localId,
+    required String date,
+    required String activity,
+    required String photoPath,
+  }) async {
+    final db = await _database.database;
+    final count = await db.update(
+      'local_journals',
+      {
+        'tanggal': date,
+        'kegiatan': activity,
+        'image_path': photoPath,
+        'status': 'Pending',
+        'komentar': '',
+        'validation_teacher_id': null,
+        'validated_at': null,
+        'sync_state': 'local',
+      },
+      where: 'owner_user_id = ? AND local_id = ? AND source = ?',
+      whereArgs: [userId, localId, 'device'],
+    );
+    if (count != 1) {
+      throw const FormatException('Jurnal tidak ditemukan untuk diperbarui.');
+    }
+  }
+
+  Future<void> validasiJurnal({
+    required String localId,
+    required int teacherId,
+    required String status,
+    required String comment,
+  }) async {
+    if (!const {'Disetujui', 'Ditolak'}.contains(status)) {
+      throw const FormatException('Status validasi tidak valid.');
+    }
+    final db = await _database.database;
+    final count = await db.update(
+      'local_journals',
+      {
+        'status': status,
+        'komentar': comment,
+        'validation_teacher_id': teacherId,
+        'validated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'local_id = ?',
+      whereArgs: [localId],
+    );
+    if (count != 1) {
+      throw const FormatException('Jurnal tidak ditemukan untuk divalidasi.');
+    }
   }
 
   Future<List<Map<String, Object?>>> antrean({int? userId}) async {

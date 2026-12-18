@@ -40,17 +40,31 @@ class OfflineProfilePhotoRepository {
     final accountPath = accounts.isEmpty
         ? null
         : accounts.single['foto_profil'] as String?;
-    final serverPath = await _metadata(db, 'profile_photo_server_path:$userId');
     return CachedProfilePhotoPaths(
       localPath: ProfilePhotoStorage.isLocalPath(accountPath)
           ? accountPath
           : null,
-      serverPath:
-          serverPath ??
-          (ProfilePhotoStorage.isLocalPath(accountPath)
-              ? serverFallback
-              : accountPath ?? serverFallback),
+      serverPath: null,
     );
+  }
+
+  Future<void> setLocalPath({
+    required int userId,
+    required String localPath,
+  }) async {
+    if (!ProfilePhotoStorage.isLocalPath(localPath)) {
+      throw const FormatException('Lokasi foto profil lokal tidak valid.');
+    }
+    final db = await _database.database;
+    final count = await db.update(
+      'offline_accounts',
+      {'foto_profil': localPath},
+      where: 'id_user = ?',
+      whereArgs: [userId],
+    );
+    if (count != 1) {
+      throw const FormatException('Akun lokal tidak ditemukan.');
+    }
   }
 
   Future<void> enqueue({
@@ -226,20 +240,6 @@ class OfflineProfilePhotoRepository {
         serverPath,
       );
     });
-  }
-
-  static Future<String?> _metadata(
-    DatabaseExecutor database,
-    String key,
-  ) async {
-    final rows = await database.query(
-      'sync_metadata',
-      columns: ['metadata_value'],
-      where: 'metadata_key = ?',
-      whereArgs: [key],
-      limit: 1,
-    );
-    return rows.isEmpty ? null : rows.single['metadata_value'] as String?;
   }
 
   static Future<void> _setMetadata(

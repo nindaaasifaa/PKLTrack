@@ -57,4 +57,9 @@ class ProfilePhotoStorage {
       );
     }
   }
+
+  Future<void> delete(String photoPath) async {
+    final photo = File(photoPath);
+    if (await photo.exists()) await photo.delete();
+  }
 }

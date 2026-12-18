@@ -23,4 +23,6 @@ class ProfilePhotoStorage {
       'Pembacaan foto profil lokal tidak tersedia.',
     ),
   );
+
+  Future<void> delete(String photoPath) async {}
 }

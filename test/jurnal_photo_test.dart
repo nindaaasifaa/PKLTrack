@@ -21,7 +21,9 @@ void main() {
     expect(tester.widget<Image>(find.byType(Image)).image, isA<MemoryImage>());
   });
 
-  testWidgets('server photo URLs use Image.network', (tester) async {
+  testWidgets('server photo URLs never issue network image requests', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: JurnalPhoto(
@@ -33,7 +35,8 @@ void main() {
       ),
     );
 
-    expect(tester.widget<Image>(find.byType(Image)).image, isA<NetworkImage>());
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('Foto tidak tersedia'), findsOneWidget);
   });
 
   testWidgets('local paths are not passed to Image.file on Web', (

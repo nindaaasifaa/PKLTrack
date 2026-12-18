@@ -19,6 +19,40 @@ class OfflineJournalRepository {
 
   Future<List<Map<String, Object?>>> jurnalSiswa(int userId) async => [];
 
+  Future<List<Map<String, Object?>>> semuaJurnal() async => [];
+
+  Future<void> tambahTanpaPemilik({
+    required String localId,
+    required String date,
+    required String activity,
+    required String status,
+    required String studentName,
+    required String? className,
+    required String imagePath,
+    required String comment,
+  }) => Future.error(
+    UnsupportedError('Penyimpanan jurnal offline tidak tersedia di Web.'),
+  );
+
+  Future<void> perbaruiJurnal({
+    required int userId,
+    required String localId,
+    required String date,
+    required String activity,
+    required String photoPath,
+  }) => Future.error(
+    UnsupportedError('Penyimpanan jurnal offline tidak tersedia di Web.'),
+  );
+
+  Future<void> validasiJurnal({
+    required String localId,
+    required int teacherId,
+    required String status,
+    required String comment,
+  }) => Future.error(
+    UnsupportedError('Penyimpanan jurnal offline tidak tersedia di Web.'),
+  );
+
   Future<String?> statusLokal({
     required int userId,
     required String localId,

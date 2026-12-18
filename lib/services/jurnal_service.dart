@@ -1,10 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/jurnal_model.dart';
-import 'jurnal_api_service.dart';
 import 'jurnal_photo_storage.dart';
 import 'journal_operation_id.dart';
 import 'offline_journal_repository.dart';
@@ -12,7 +10,6 @@ import 'offline_journal_repository.dart';
 class JurnalService {
   JurnalService._();
 
-  static const String _jurnalsKey = 'jurnal_siswa';
   static const List<String> _monthNames = [
     'Januari',
     'Februari',
@@ -27,29 +24,7 @@ class JurnalService {
     'November',
     'Desember',
   ];
-  static final List<JurnalModel> _jurnals = [
-    const JurnalModel(
-      date: '30 September 2026',
-      activity: 'Membantu pemeriksaan perangkat komputer',
-      status: 'Pending',
-      studentName: 'Siswa RPL 1',
-      className: 'RPL',
-    ),
-    const JurnalModel(
-      date: '29 September 2026',
-      activity: 'Merapikan dokumentasi kegiatan kantor',
-      status: 'Disetujui',
-      studentName: 'Siswa RPL 2',
-      className: 'RPL',
-    ),
-    const JurnalModel(
-      date: '28 September 2026',
-      activity: 'Mempelajari prosedur pelayanan pelanggan',
-      status: 'Ditolak',
-      studentName: 'Siswa TKJ 1',
-      className: 'TKJ',
-    ),
-  ];
+  static final List<JurnalModel> _jurnals = [];
   static OfflineJournalRepository _localRepository =
       OfflineJournalRepository.instance;
   static JurnalPhotoStorage _photoStorage = JurnalPhotoStorage.instance;
@@ -71,7 +46,12 @@ class JurnalService {
   }
 
   static Future<List<JurnalModel>> muatDariApi({required String token}) async {
-    final journals = await JurnalApiService.listJournals(token: token);
+    return muatSemuaLokal();
+  }
+
+  static Future<List<JurnalModel>> muatSemuaLokal() async {
+    final rows = await _localRepository.semuaJurnal();
+    final journals = rows.map(_journalFromLocalRow).toList(growable: false);
     _jurnals
       ..clear()
       ..addAll(journals);
@@ -81,82 +61,12 @@ class JurnalService {
   static Future<List<JurnalModel>> muatJurnalSiswa({
     required int userId,
     String? token,
-  }) async {
-    final remoteJournals = token == null || token.isEmpty
-        ? const <JurnalModel>[]
-        : await JurnalApiService.listJournals(token: token);
-    final localJournals = await muatJurnalSiswaLokal(userId);
-    final localServerIds = <int>{};
-    final merged = <JurnalModel>[];
-
-    for (final localJournal in localJournals) {
-      final serverId = localJournal.idJurnal;
-      final remoteJournal = serverId == null
-          ? null
-          : _findById(remoteJournals, serverId);
-      if (remoteJournal == null) {
-        merged.add(localJournal);
-        continue;
-      }
-
-      if (serverId != null) localServerIds.add(serverId);
-      merged.add(
-        JurnalModel(
-          idJurnal: remoteJournal.idJurnal,
-          localId: localJournal.localId,
-          syncState: localJournal.syncState,
-          date: remoteJournal.date,
-          activity: remoteJournal.activity,
-          status: remoteJournal.status,
-          studentName: remoteJournal.studentName,
-          className: remoteJournal.className ?? localJournal.className,
-          imagePath: localJournal.imagePath ?? remoteJournal.imagePath,
-          imageBytes: localJournal.imageBytes ?? remoteJournal.imageBytes,
-          comment: remoteJournal.comment,
-        ),
-      );
-    }
-
-    for (final remoteJournal in remoteJournals) {
-      final serverId = remoteJournal.idJurnal;
-      if (serverId == null || !localServerIds.contains(serverId)) {
-        merged.add(
-          JurnalModel(
-            idJurnal: remoteJournal.idJurnal,
-            localId: remoteJournal.localId,
-            syncState: remoteJournal.syncState ?? 'synced',
-            date: remoteJournal.date,
-            activity: remoteJournal.activity,
-            status: remoteJournal.status,
-            studentName: remoteJournal.studentName,
-            className: remoteJournal.className,
-            imagePath: remoteJournal.imagePath,
-            imageBytes: remoteJournal.imageBytes,
-            comment: remoteJournal.comment,
-          ),
-        );
-      }
-    }
-
-    merged.sort((first, second) {
-      final firstDate = _dateForSort(first.date);
-      final secondDate = _dateForSort(second.date);
-      return secondDate.compareTo(firstDate);
-    });
-    _jurnals
-      ..clear()
-      ..addAll(merged);
-    return semuaJurnal;
-  }
+  }) => muatJurnalSiswaLokal(userId);
 
   static Future<List<JurnalModel>> muatJurnalSiswaLokal(int userId) async {
     if (kIsWeb) return const [];
     final rows = await _localRepository.jurnalSiswa(userId);
-    final journals = rows.map(_journalFromLocalRow).toList(growable: false);
-    _jurnals
-      ..clear()
-      ..addAll(journals);
-    return semuaJurnal;
+    return rows.map(_journalFromLocalRow).toList(growable: false);
   }
 
   static Future<String?> statusSinkronisasi({
@@ -208,7 +118,7 @@ class JurnalService {
 
     final journal = JurnalModel(
       localId: operationId,
-      syncState: 'pending',
+      syncState: 'local',
       date: _formatDateForDisplay(date),
       activity: activity.trim(),
       status: 'Pending',
@@ -220,56 +130,72 @@ class JurnalService {
     return journal;
   }
 
-  static Future<JurnalModel> simpanKeApi({
-    required String token,
-    required String clientRequestId,
-    required DateTime date,
-    required String activity,
-    required int classId,
-    required Uint8List photoBytes,
-    required String photoName,
-  }) async {
-    final journal = await JurnalApiService.createJournal(
-      token: token,
-      clientRequestId: clientRequestId,
-      date: date,
-      activity: activity,
-      classId: classId,
-      photoBytes: photoBytes,
-      photoName: photoName,
-    );
-    _jurnals.insert(0, journal);
-    return journal;
-  }
-
   static Future<void> initialize() async {
-    final preferences = await SharedPreferences.getInstance();
-    final savedJournals = preferences.getString(_jurnalsKey);
-    if (savedJournals == null) return;
-
-    final decoded = jsonDecode(savedJournals);
-    if (decoded is! List<dynamic>) {
-      throw const FormatException('Format data jurnal tidak valid.');
-    }
-
-    final journals = decoded.map((value) {
-      if (value is! Map<String, dynamic>) {
-        throw const FormatException('Format data jurnal tidak valid.');
-      }
-      return JurnalModel.fromJson(value);
-    }).toList();
-
-    _jurnals
-      ..clear()
-      ..addAll(journals);
+    await muatSemuaLokal();
   }
 
   static Future<void> tambahJurnal(JurnalModel jurnal) async {
-    final updatedJournals = [jurnal, ..._jurnals];
-    await _saveJournals(updatedJournals);
-    _jurnals
-      ..clear()
-      ..addAll(updatedJournals);
+    final id = jurnal.localId ?? newJournalOperationId();
+    final photoPath = jurnal.imagePath;
+    if (photoPath == null &&
+        (jurnal.imageBytes == null || jurnal.imageBytes!.isEmpty)) {
+      throw const FormatException('Foto jurnal tidak tersedia.');
+    }
+    final storedPath =
+        photoPath ??
+        await _photoStorage.simpan(
+          localId: id,
+          fileName: 'journal.jpg',
+          bytes: jurnal.imageBytes!,
+        );
+    await _localRepository.tambahTanpaPemilik(
+      localId: id,
+      date: _storageDate(jurnal.date),
+      activity: jurnal.activity,
+      status: jurnal.status,
+      studentName: jurnal.studentName,
+      className: jurnal.className,
+      imagePath: storedPath,
+      comment: jurnal.comment,
+    );
+    await muatSemuaLokal();
+  }
+
+  static Future<void> ubahJurnal({
+    required int userId,
+    required JurnalModel jurnal,
+    required DateTime date,
+    required String activity,
+    Uint8List? photoBytes,
+    String photoName = 'journal.jpg',
+  }) async {
+    final localId = jurnal.localId;
+    if (localId == null || activity.trim().isEmpty) {
+      throw const FormatException('Data jurnal tidak valid untuk diperbarui.');
+    }
+    final photoPath = photoBytes == null
+        ? jurnal.imagePath
+        : await _photoStorage.simpan(
+            localId: '$localId-edit-${DateTime.now().microsecondsSinceEpoch}',
+            fileName: photoName,
+            bytes: photoBytes,
+          );
+    if (photoPath == null) {
+      throw const FormatException('Foto jurnal tidak tersedia.');
+    }
+    try {
+      await _localRepository.perbaruiJurnal(
+        userId: userId,
+        localId: localId,
+        date: _formatDateForStorage(date),
+        activity: activity.trim(),
+        photoPath: photoPath,
+      );
+    } catch (_) {
+      if (photoBytes != null) await _photoStorage.hapus(photoPath);
+      rethrow;
+    }
+    await muatJurnalSiswaLokal(userId);
   }
 
   static Future<void> validasiJurnal({
@@ -283,43 +209,17 @@ class JurnalService {
       throw RangeError.index(index, _jurnals, 'index');
     }
     final jurnal = _jurnals[index];
-    final journalId = jurnal.idJurnal;
-    if (journalId == null) {
-      throw StateError('ID jurnal tidak tersedia dari server.');
+    final localId = jurnal.localId;
+    if (localId == null || teacherId < 1) {
+      throw const FormatException('Identitas jurnal atau Guru tidak valid.');
     }
-
-    final normalizedStatus = status.toLowerCase();
-    await JurnalApiService.saveValidation(
-      token: token,
-      journalId: journalId,
+    await _localRepository.validasiJurnal(
+      localId: localId,
       teacherId: teacherId,
-      status: normalizedStatus,
+      status: status,
       comment: comment,
     );
-
-    final updatedJournals = List<JurnalModel>.of(_jurnals);
-    updatedJournals[index] = JurnalModel(
-      date: jurnal.date,
-      activity: jurnal.activity,
-      status: normalizedStatus[0].toUpperCase() + normalizedStatus.substring(1),
-      studentName: jurnal.studentName,
-      className: jurnal.className,
-      imagePath: jurnal.imagePath,
-      imageBytes: jurnal.imageBytes,
-      comment: comment,
-    );
-    _jurnals
-      ..clear()
-      ..addAll(updatedJournals);
-  }
-
-  static Future<void> _saveJournals(List<JurnalModel> journals) async {
-    final preferences = await SharedPreferences.getInstance();
-    final saved = await preferences.setString(
-      _jurnalsKey,
-      jsonEncode(journals.map((journal) => journal.toJson()).toList()),
-    );
-    if (!saved) throw StateError('Data jurnal gagal disimpan.');
+    await muatSemuaLokal();
   }
 
   static JurnalModel _journalFromLocalRow(Map<String, Object?> row) {
@@ -334,19 +234,14 @@ class JurnalService {
       studentName: row['student_name'] as String? ?? 'Siswa PKL',
       className: row['class_name'] as String?,
       imagePath: row['image_path'] as String?,
+      imageBytes: row['image_bytes_base64'] is String
+          ? Uint8List.fromList(
+              base64Decode(row['image_bytes_base64']! as String),
+            )
+          : null,
       comment: row['komentar'] as String? ?? '',
     );
   }
-
-  static JurnalModel? _findById(List<JurnalModel> journals, int id) {
-    for (final journal in journals) {
-      if (journal.idJurnal == id) return journal;
-    }
-    return null;
-  }
-
-  static DateTime _dateForSort(String value) =>
-      _parseDate(value) ?? DateTime.fromMillisecondsSinceEpoch(0);
 
   static DateTime? _parseDate(String value) {
     final parsed = DateTime.tryParse(value);
@@ -370,6 +265,14 @@ class JurnalService {
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
+
+  static String _storageDate(String value) {
+    final date = _parseDate(value);
+    if (date == null) {
+      throw const FormatException('Tanggal jurnal tidak valid.');
+    }
+    return _formatDateForStorage(date);
+  }
 
   static String _formatDateForDisplay(DateTime date) =>
       '${date.day} ${_monthNames[date.month - 1]} ${date.year}';

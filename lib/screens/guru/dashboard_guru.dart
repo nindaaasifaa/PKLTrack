@@ -45,18 +45,14 @@ class _DashboardGuruState extends State<DashboardGuru> {
   void initState() {
     super.initState();
     unawaited(FotoProfilService.bindUser(widget.user));
-    _jurnals = const [];
-    JurnalService.clearCache();
+    _jurnals = JurnalService.semuaJurnal;
     _searchController = TextEditingController();
     _loadJournals();
   }
 
   Future<void> _loadJournals() async {
-    final token = widget.user.authToken;
-    if (token == null || token.isEmpty) return;
-
     try {
-      final journals = await JurnalService.muatDariApi(token: token);
+      final journals = await JurnalService.muatSemuaLokal();
       if (mounted) setState(() => _jurnals = journals);
     } on FormatException catch (error) {
       _showJournalLoadError(error.message);

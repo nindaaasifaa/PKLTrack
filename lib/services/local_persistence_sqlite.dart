@@ -17,7 +17,7 @@ class LocalDatabase {
   static final LocalDatabase instance = LocalDatabase._();
 
   static const String databaseName = 'pkltrack_local.db';
-  static const int schemaVersion = 2;
+  static const int schemaVersion = 3;
 
   final DatabaseFactory? _factory;
   final String? _databasePath;
@@ -55,6 +55,7 @@ class LocalDatabase {
         local_id TEXT PRIMARY KEY NOT NULL,
         server_id INTEGER UNIQUE,
         owner_user_id INTEGER,
+        validation_teacher_id INTEGER,
         tanggal TEXT NOT NULL,
         kegiatan TEXT NOT NULL,
         status TEXT NOT NULL,
@@ -63,6 +64,7 @@ class LocalDatabase {
         image_path TEXT,
         image_bytes_base64 TEXT,
         komentar TEXT NOT NULL DEFAULT '',
+        validated_at TEXT,
         source TEXT NOT NULL,
         sync_state TEXT NOT NULL,
         legacy_json TEXT
@@ -71,6 +73,10 @@ class LocalDatabase {
     await database.execute('''
       CREATE INDEX idx_local_journals_owner_date
       ON local_journals (owner_user_id, tanggal)
+    ''');
+    await database.execute('''
+      CREATE INDEX idx_local_journals_status_date
+      ON local_journals (status, tanggal)
     ''');
     await database.execute('''
       CREATE TABLE legacy_imports (
@@ -121,9 +127,70 @@ class LocalDatabase {
   ) async {
     if (oldVersion < 1) {
       await _createSchema(database, newVersion);
-    } else if (oldVersion < 2) {
+      return;
+    }
+    if (oldVersion < 2) {
       await _createOfflineAccounts(database);
     }
+    if (oldVersion < 3) {
+      await _addColumnIfMissing(
+        database,
+        'local_journals',
+        'validation_teacher_id',
+        'INTEGER',
+      );
+      await _addColumnIfMissing(
+        database,
+        'local_journals',
+        'validated_at',
+        'TEXT',
+      );
+      await _addColumnIfMissing(
+        database,
+        'offline_accounts',
+        'password_salt',
+        'TEXT',
+      );
+      await _addColumnIfMissing(
+        database,
+        'offline_accounts',
+        'password_hash',
+        'TEXT',
+      );
+      final journalColumns = await database.rawQuery(
+        'PRAGMA table_info(local_journals)',
+      );
+      final journalColumnNames = journalColumns
+          .map((column) => column['name'])
+          .toSet();
+      if (journalColumnNames.containsAll({'status', 'tanggal'})) {
+        await database.execute('''
+          CREATE INDEX IF NOT EXISTS idx_local_journals_status_date
+          ON local_journals (status, tanggal)
+        ''');
+      }
+      await database.execute('''
+        CREATE INDEX IF NOT EXISTS idx_offline_accounts_role_class
+        ON offline_accounts (role, kelas_id)
+      ''');
+      await database.execute('''
+        CREATE TABLE IF NOT EXISTS local_classes (
+          id_kelas INTEGER PRIMARY KEY AUTOINCREMENT,
+          nama TEXT NOT NULL COLLATE NOCASE UNIQUE
+        )
+      ''');
+    }
+  }
+
+  Future<void> _addColumnIfMissing(
+    Database database,
+    String table,
+    String column,
+    String definition,
+  ) async {
+    final columns = await database.rawQuery('PRAGMA table_info($table)');
+    if (columns.any((entry) => entry['name'] == column)) return;
+    await database.execute('ALTER TABLE $table ADD COLUMN $column $definition');
   }
 
   Future<void> _createOfflineAccounts(Database database) async {
@@ -137,10 +204,22 @@ class LocalDatabase {
         kelas_id INTEGER,
         class_name TEXT,
         foto_profil TEXT,
+        password_salt TEXT,
+        password_hash TEXT,
         last_online_login_at TEXT NOT NULL,
         last_local_login_at TEXT,
         token_expires_at TEXT
       )
+    ''');
+    await database.execute('''
+      CREATE TABLE local_classes (
+        id_kelas INTEGER PRIMARY KEY AUTOINCREMENT,
+        nama TEXT NOT NULL COLLATE NOCASE UNIQUE
+      )
+    ''');
+    await database.execute('''
+      CREATE INDEX idx_offline_accounts_role_class
+      ON offline_accounts (role, kelas_id)
     ''');
   }
 

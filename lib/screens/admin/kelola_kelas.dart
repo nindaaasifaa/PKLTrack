@@ -148,9 +148,21 @@ class _KelolaKelasState extends State<KelolaKelas> {
         }
       }
     } else {
-      setState(() {
-        _classes[index] = AdminClassOption(id: _classes[index].id, name: value);
-      });
+      try {
+        await AdminUserService.updateClass(
+          token: widget.adminToken,
+          classId: _classes[index].id,
+          name: value,
+        );
+        if (!mounted) return;
+        _reloadClasses();
+      } on FormatException catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Kelas gagal diperbarui: ${error.message}')),
+          );
+        }
+      }
     }
   }
 
@@ -174,7 +186,19 @@ class _KelolaKelasState extends State<KelolaKelas> {
       ),
     );
     if (confirm == true && mounted) {
-      setState(() => _classes.removeAt(index));
+      try {
+        await AdminUserService.deleteClass(
+          token: widget.adminToken,
+          classId: _classes[index].id,
+        );
+        if (mounted) _reloadClasses();
+      } on FormatException catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Kelas gagal dihapus: ${error.message}')),
+          );
+        }
+      }
     }
   }
 }

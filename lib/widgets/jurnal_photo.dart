@@ -57,12 +57,10 @@ class JurnalPhoto extends StatelessWidget {
         (uri.scheme == 'http' || uri.scheme == 'https') &&
         uri.hasAuthority &&
         uri.host.isNotEmpty) {
-      return Image.network(
-        uri.toString(),
-        height: height,
-        width: width,
-        fit: fit,
-        errorBuilder: _buildError,
+      return _buildError(
+        context,
+        const FormatException('Foto jurnal tidak tersimpan pada perangkat.'),
+        null,
       );
     }
 

@@ -2,18 +2,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../models/jurnal_model.dart';
 import '../../models/user_model.dart';
-import '../../services/api_exceptions.dart';
-import '../../services/jurnal_api_service.dart';
+import '../../services/admin_user_service.dart';
 import '../../services/jurnal_service.dart';
-import '../../services/jurnal_sync_service.dart';
-import '../../services/journal_operation_id.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/jurnal_photo.dart';
 
 class TambahJurnal extends StatefulWidget {
-  const TambahJurnal({required this.user, super.key});
+  const TambahJurnal({required this.user, this.jurnal, super.key});
 
   final UserModel user;
+  final JurnalModel? jurnal;
 
   @override
   State<TambahJurnal> createState() => _TambahJurnalState();
@@ -38,11 +38,13 @@ class _TambahJurnalState extends State<TambahJurnal> {
   final _formKey = GlobalKey<FormState>();
   final _activityController = TextEditingController();
   final _imagePicker = ImagePicker();
-  late final Future<List<JurnalClassOption>> _classesFuture;
+  late final Future<List<AdminClassOption>> _classesFuture;
   DateTime? _selectedDate = DateTime.now();
   int? _selectedClassId;
   XFile? _selectedImage;
   Uint8List? _selectedImageBytes;
+  String? _existingPhotoPath;
+  Uint8List? _existingPhotoBytes;
   bool _isPickingImage = false;
   bool _isSaving = false;
 
@@ -50,27 +52,28 @@ class _TambahJurnalState extends State<TambahJurnal> {
   void initState() {
     super.initState();
     _selectedClassId = widget.user.classId;
-    final token = widget.user.authToken;
-    _classesFuture = _loadClasses(token);
-  }
-
-  Future<List<JurnalClassOption>> _loadClasses(String? token) async {
-    if (token != null && token.isNotEmpty) {
-      try {
-        return await JurnalApiService.listClasses(token: token);
-      } on ApiUnavailableException {
-        return _cachedClassOptions;
-      }
+    final journal = widget.jurnal;
+    if (journal != null) {
+      _activityController.text = journal.activity;
+      _selectedDate = _parseStoredDate(journal.date) ?? DateTime.now();
+      _existingPhotoPath = journal.imagePath;
+      _existingPhotoBytes = journal.imageBytes;
     }
-    return _cachedClassOptions;
+    _classesFuture = _loadClasses();
   }
 
-  List<JurnalClassOption> get _cachedClassOptions {
-    final id = widget.user.classId;
-    final name = widget.user.className?.trim();
-    if (id == null || id < 1 || name == null || name.isEmpty) return const [];
-    return [JurnalClassOption(id: id, name: name)];
+  DateTime? _parseStoredDate(String value) {
+    final parts = value.split(' ');
+    if (parts.length != 3) return DateTime.tryParse(value);
+    final day = int.tryParse(parts[0]);
+    final month = _monthNames.indexOf(parts[1]);
+    final year = int.tryParse(parts[2]);
+    if (day == null || month < 0 || year == null) return null;
+    return DateTime(year, month + 1, day);
   }
+
+  Future<List<AdminClassOption>> _loadClasses() =>
+      AdminUserService.listClasses('');
 
   @override
   void dispose() {
@@ -85,7 +88,7 @@ class _TambahJurnalState extends State<TambahJurnal> {
       appBar: AppBar(
         backgroundColor: AppTheme.primary,
         foregroundColor: AppTheme.onPrimary,
-        title: const Text('Tambah Jurnal'),
+        title: Text(widget.jurnal == null ? 'Tambah Jurnal' : 'Ubah Jurnal'),
       ),
       body: SafeArea(
         child: Form(
@@ -116,7 +119,9 @@ class _TambahJurnalState extends State<TambahJurnal> {
                           ),
                         )
                       : const Icon(Icons.save_outlined),
-                  label: const Text('Simpan Jurnal'),
+                  label: Text(
+                    widget.jurnal == null ? 'Simpan Jurnal' : 'Perbarui Jurnal',
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primary,
                     foregroundColor: AppTheme.onPrimary,
@@ -195,10 +200,10 @@ class _TambahJurnalState extends State<TambahJurnal> {
   Widget _buildClassField() {
     return _FormSection(
       title: 'Kelas',
-      child: FutureBuilder<List<JurnalClassOption>>(
+      child: FutureBuilder<List<AdminClassOption>>(
         future: _classesFuture,
         builder: (context, snapshot) {
-          final classes = snapshot.data ?? const <JurnalClassOption>[];
+          final classes = snapshot.data ?? const <AdminClassOption>[];
           final isLoading = snapshot.connectionState != ConnectionState.done;
           final hasClasses = classes.isNotEmpty;
           final selectedClassId =
@@ -206,8 +211,10 @@ class _TambahJurnalState extends State<TambahJurnal> {
               ? _selectedClassId
               : null;
           final helperText = snapshot.hasError
-              ? 'Daftar kelas tidak dapat dimuat. Periksa koneksi server.'
+              ? 'Daftar kelas tidak dapat dimuat dari penyimpanan lokal.'
               : !isLoading && !hasClasses
+              ? 'Kelas akun belum ditetapkan. Hubungi Admin.'
+              : !isLoading && widget.user.classId == null
               ? 'Kelas akun belum ditetapkan. Hubungi Admin.'
               : null;
 
@@ -261,19 +268,26 @@ class _TambahJurnalState extends State<TambahJurnal> {
   Widget _buildPhotoField() {
     return FormField<XFile>(
       validator: (value) =>
-          value == null ? 'Foto dokumentasi wajib dipilih.' : null,
+          value == null &&
+              _existingPhotoPath == null &&
+              _existingPhotoBytes == null
+          ? 'Foto dokumentasi wajib dipilih.'
+          : null,
       builder: (field) => _FormSection(
         title: 'Foto Dokumentasi',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (field.value != null && _selectedImageBytes != null) ...[
+            if (_selectedImageBytes != null ||
+                _existingPhotoPath != null ||
+                _existingPhotoBytes != null) ...[
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
-                child: Image.memory(
-                  _selectedImageBytes!,
+                child: JurnalPhoto(
+                  imagePath: _existingPhotoPath,
+                  imageBytes: _selectedImageBytes ?? _existingPhotoBytes,
                   height: 190,
-                  fit: BoxFit.cover,
+                  errorMessage: 'Foto dokumentasi tidak dapat ditampilkan.',
                 ),
               ),
               const SizedBox(height: 10),
@@ -373,7 +387,12 @@ class _TambahJurnalState extends State<TambahJurnal> {
     final classId = _selectedClassId;
     final photo = _selectedImage;
     final photoBytes = _selectedImageBytes;
-    if (classId == null || photo == null || photoBytes == null) {
+    if (classId == null ||
+        (photo == null && widget.jurnal == null) ||
+        (photoBytes == null &&
+            widget.jurnal == null &&
+            _existingPhotoPath == null &&
+            _existingPhotoBytes == null)) {
       if (kDebugMode) {
         debugPrint(
           '[PKLTrack journal] Save blocked: class or photo is missing.',
@@ -388,52 +407,32 @@ class _TambahJurnalState extends State<TambahJurnal> {
     }
 
     setState(() => _isSaving = true);
-    var isSynced = false;
-    var syncFailed = false;
     try {
       final date = _selectedDate ?? DateTime.now();
-      if (kIsWeb) {
-        final token = widget.user.authToken;
-        if (token == null || token.isEmpty) {
-          throw const FormatException(
-            'Sesi login tidak tersedia. Silakan login kembali.',
-          );
-        }
-        await JurnalService.simpanKeApi(
-          token: token,
-          clientRequestId: newJournalOperationId(),
-          date: date,
-          activity: _activityController.text,
-          classId: classId,
-          photoBytes: photoBytes,
-          photoName: photo.name,
-        );
-        isSynced = true;
-      } else {
-        final localJournal = await JurnalService.simpanLokal(
+      final classes = await _classesFuture;
+      final selectedClass = classes.where((item) => item.id == classId);
+      final className = selectedClass.isEmpty ? null : selectedClass.first.name;
+      final journal = widget.jurnal;
+      if (journal == null) {
+        await JurnalService.simpanLokal(
           userId: widget.user.idUser!,
           studentName: widget.user.name,
           classId: classId,
-          className: widget.user.className,
+          className: className ?? widget.user.className,
+          date: date,
+          activity: _activityController.text,
+          photoBytes: photoBytes!,
+          photoName: photo!.name,
+        );
+      } else {
+        await JurnalService.ubahJurnal(
+          userId: widget.user.idUser!,
+          jurnal: journal,
           date: date,
           activity: _activityController.text,
           photoBytes: photoBytes,
-          photoName: photo.name,
+          photoName: photo?.name ?? 'journal.jpg',
         );
-        final token = widget.user.authToken;
-        if (token != null && token.isNotEmpty) {
-          isSynced = await JurnalSyncService.instance.syncOperation(
-            userId: widget.user.idUser!,
-            token: token,
-            operationId: localJournal.localId!,
-          );
-          syncFailed =
-              await JurnalService.statusSinkronisasi(
-                userId: widget.user.idUser!,
-                localId: localJournal.localId!,
-              ) ==
-              'failed';
-        }
       }
     } on FormatException catch (error) {
       if (mounted) {
@@ -444,17 +443,6 @@ class _TambahJurnalState extends State<TambahJurnal> {
         _showSaveError(error.message);
       }
       return;
-    } on ApiUnavailableException catch (error) {
-      if (kIsWeb) {
-        if (mounted) {
-          setState(() => _isSaving = false);
-          _showSaveError(error.message);
-        }
-        return;
-      }
-      if (kDebugMode) {
-        debugPrint('[PKLTrack journal] Sync deferred: ${error.message}');
-      }
     } catch (error) {
       if (mounted) {
         if (kDebugMode) {
@@ -464,22 +452,14 @@ class _TambahJurnalState extends State<TambahJurnal> {
           );
         }
         setState(() => _isSaving = false);
-        _showSaveError('Jurnal gagal disimpan. Periksa koneksi server.');
+        _showSaveError('Jurnal gagal disimpan ke penyimpanan lokal.');
       }
       return;
     }
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          isSynced
-              ? 'Jurnal berhasil disimpan'
-              : syncFailed
-              ? 'Jurnal tersimpan di perangkat, tetapi ditolak server.'
-              : 'Jurnal tersimpan offline. Akan disinkronkan saat internet tersedia.',
-        ),
-      ),
+      SnackBar(content: const Text('Jurnal berhasil disimpan di perangkat.')),
     );
     await Future<void>.delayed(const Duration(milliseconds: 900));
     if (mounted) Navigator.pop(context, true);

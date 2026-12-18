@@ -22,6 +22,11 @@ class OfflineProfilePhotoRepository {
   }) async =>
       CachedProfilePhotoPaths(localPath: null, serverPath: serverFallback);
 
+  Future<void> setLocalPath({required int userId, required String localPath}) =>
+      Future.error(
+        UnsupportedError('Penyimpanan foto profil lokal tidak tersedia.'),
+      );
+
   Future<void> enqueue({
     required UserModel user,
     required int userId,

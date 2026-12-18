@@ -8,11 +8,10 @@ import 'package:flutter_application_1/screens/admin/dashboard_admin.dart';
 import 'package:flutter_application_1/screens/auth/login_screen.dart';
 import 'package:flutter_application_1/screens/guru/dashboard_guru.dart';
 import 'package:flutter_application_1/screens/siswa/dashboard_siswa.dart';
-import 'package:flutter_application_1/services/api_config.dart';
 import 'package:flutter_application_1/services/local_persistence_sqlite.dart';
 import 'package:flutter_application_1/services/offline_auth_service.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+import 'package:flutter_application_1/services/offline_profile_photo_repository.dart';
+import 'package:flutter_application_1/services/foto_profil_service.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -43,14 +42,13 @@ void main() {
       platformSupportsOfflineLogin: () => true,
       passwordHasher: _testPasswordHasher,
     );
-    ApiConfig.client = MockClient(
-      (_) async => throw http.ClientException('offline'),
+    FotoProfilService.repositoryForTesting = OfflineProfilePhotoRepository(
+      database: database,
     );
   });
 
   tearDown(() async {
     OfflineAuthService.instance = originalOfflineAuthService;
-    ApiConfig.resetClient();
     await database.close();
     await temporaryDirectory.delete(recursive: true);
   });
@@ -92,32 +90,21 @@ void main() {
     });
   }
 
-  testWidgets(
-    'kredensial server yang ditolak tidak menggunakan fallback offline',
-    (tester) async {
-      await tester.runAsync(() => _rememberAccount(44, 'guru.ditolak', 'guru'));
-      ApiConfig.client = MockClient(
-        (_) async => http.Response(
-          jsonEncode({
-            'status': false,
-            'pesan': 'Username atau password salah.',
-          }),
-          401,
-        ),
-      );
+  testWidgets('login menggunakan SQLite tanpa mengirim permintaan API', (
+    tester,
+  ) async {
+    await tester.runAsync(() => _rememberAccount(44, 'guru.ditolak', 'guru'));
 
-      await _enterLogin(
-        tester,
-        'guru.ditolak',
-        'password-guru',
-        completion: find.text('Username atau password salah.'),
-      );
+    await _enterLogin(
+      tester,
+      'guru.ditolak',
+      'password-guru',
+      completion: find.byType(DashboardGuru),
+    );
 
-      expect(find.byType(LoginScreen), findsOneWidget);
-      expect(find.byType(DashboardGuru), findsNothing);
-      expect(find.text('Username atau password salah.'), findsOneWidget);
-    },
-  );
+    expect(find.byType(DashboardGuru), findsOneWidget);
+    expect(find.byType(LoginScreen), findsNothing);
+  });
 }
 
 Future<void> _rememberAccount(int id, String username, String role) async {
@@ -152,7 +139,11 @@ Future<void> _enterLogin(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
     await tester.pump(const Duration(milliseconds: 100));
-    if (completion.evaluate().isNotEmpty) return;
+    if (completion.evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      return;
+    }
   }
   fail('Login flow did not reach the expected state.');
 }

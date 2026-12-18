@@ -1,16 +1,11 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_application_1/services/api_config.dart';
 import 'package:flutter_application_1/services/jurnal_photo_storage.dart';
 import 'package:flutter_application_1/services/jurnal_service.dart';
-import 'package:flutter_application_1/services/jurnal_sync_service.dart';
 import 'package:flutter_application_1/services/local_persistence_sqlite.dart';
 import 'package:flutter_application_1/services/offline_journal_repository.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -24,7 +19,7 @@ void main() {
 
   setUp(() async {
     temporaryDirectory = await Directory.systemTemp.createTemp(
-      'pkltrack-offline-journal-',
+      'pkltrack-local-journal-',
     );
     database = LocalDatabase.forTesting(
       factory: databaseFactoryFfi,
@@ -36,19 +31,20 @@ void main() {
     );
     JurnalService.localRepositoryForTesting = repository;
     JurnalService.photoStorageForTesting = photoStorage;
+    await database.database;
   });
 
   tearDown(() async {
-    ApiConfig.resetClient();
     JurnalService.localRepositoryForTesting = OfflineJournalRepository.instance;
+    JurnalService.photoStorageForTesting = JurnalPhotoStorage.instance;
     await database.close();
     await temporaryDirectory.delete(recursive: true);
   });
 
   test(
-    'jurnal offline dan foto tetap tersedia setelah database dibuka ulang',
+    'jurnal dan foto lokal tetap tersedia setelah database dibuka ulang',
     () async {
-      final photoBytes = Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]);
+      final photo = Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]);
       final journal = await JurnalService.simpanLokal(
         userId: 7,
         studentName: 'Siswa Uji',
@@ -56,11 +52,15 @@ void main() {
         className: 'RPL',
         date: DateTime(2026, 10, 20),
         activity: 'Mencatat hasil pekerjaan',
-        photoBytes: photoBytes,
+        photoBytes: photo,
         photoName: 'kegiatan.jpg',
       );
-      final photoPath = journal.imagePath!;
-      expect(await File(photoPath).readAsBytes(), orderedEquals(photoBytes));
+
+      expect(
+        await File(journal.imagePath!).readAsBytes(),
+        orderedEquals(photo),
+      );
+      expect(await repository.antrean(userId: 7), isEmpty);
 
       await database.close();
       database = LocalDatabase.forTesting(
@@ -70,22 +70,19 @@ void main() {
       repository = OfflineJournalRepository(database: database);
       JurnalService.localRepositoryForTesting = repository;
 
-      final localJournals = await repository.jurnalSiswa(7);
-      final outbox = await repository.antrean(userId: 7);
-      expect(localJournals, hasLength(1));
-      expect(localJournals.single['sync_state'], 'pending');
-      expect(outbox, hasLength(1));
-      expect(outbox.single['status'], 'pending');
-      expect(await File(photoPath).readAsBytes(), orderedEquals(photoBytes));
-      final visibleJournals = await JurnalService.muatJurnalSiswa(userId: 7);
-      expect(visibleJournals, hasLength(1));
-      expect(visibleJournals.single.activity, 'Mencatat hasil pekerjaan');
-      expect(visibleJournals.single.imagePath, photoPath);
+      final journals = await JurnalService.muatJurnalSiswaLokal(7);
+      expect(journals, hasLength(1));
+      expect(journals.single.activity, 'Mencatat hasil pekerjaan');
+      expect(journals.single.syncState, 'local');
+      expect(
+        await File(journal.imagePath!).readAsBytes(),
+        orderedEquals(photo),
+      );
     },
   );
 
   test(
-    'retry setelah timeout mengirim UUID yang sama tanpa membuang antrean',
+    'pemeriksaan guru tersimpan dan riwayat lokal ikut diperbarui',
     () async {
       final journal = await JurnalService.simpanLokal(
         userId: 7,
@@ -97,96 +94,46 @@ void main() {
         photoBytes: Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]),
         photoName: 'kegiatan.jpg',
       );
-      final operationId = journal.localId!;
-      final syncService = JurnalSyncService(
-        repository: repository,
-        photoStorage: photoStorage,
+      await JurnalService.muatSemuaLokal();
+      await JurnalService.validasiJurnal(
+        index: 0,
+        token: '',
+        teacherId: 21,
+        status: 'Disetujui',
+        comment: 'Sudah sesuai.',
       );
 
-      ApiConfig.client = MockClient((request) async {
-        throw http.ClientException('simulated timeout', request.url);
-      });
-      expect(await syncService.syncForUser(userId: 7, token: 'test-token'), 0);
-      expect(
-        await JurnalService.statusSinkronisasi(userId: 7, localId: operationId),
-        'pending',
-      );
-
-      final retriedBodies = <String>[];
-      ApiConfig.client = MockClient((request) async {
-        retriedBodies.add(String.fromCharCodes(request.bodyBytes));
-        return http.Response(
-          jsonEncode({
-            'status': true,
-            'pesan': 'Jurnal berhasil disimpan.',
-            'data': {
-              'id_jurnal': 42,
-              'id_user': 7,
-              'tanggal': '2026-10-20',
-              'kegiatan': 'Mencatat hasil pekerjaan',
-              'foto': 'operation-test.jpg',
-              'status': 'pending',
-              'kelas_id': 3,
-            },
-          }),
-          201,
-        );
-      });
-
-      expect(await syncService.syncForUser(userId: 7, token: 'test-token'), 1);
-      expect(retriedBodies, hasLength(1));
-      expect(retriedBodies.single, contains('client_request_id'));
-      expect(retriedBodies.single, contains(operationId));
-      expect(
-        await JurnalService.statusSinkronisasi(userId: 7, localId: operationId),
-        'synced',
-      );
-      final localJournals = await repository.jurnalSiswa(7);
-      expect(localJournals.single['server_id'], 42);
-      expect(await repository.antrean(userId: 7), isEmpty);
+      final saved = (await repository.semuaJurnal()).single;
+      expect(saved['status'], 'Disetujui');
+      expect(saved['komentar'], 'Sudah sesuai.');
+      expect(saved['validation_teacher_id'], 21);
+      expect(saved['validated_at'], isA<String>());
+      expect(JurnalService.semuaJurnal.single.localId, journal.localId);
     },
   );
 
-  test('penolakan server menandai jurnal gagal tanpa menghapusnya', () async {
+  test('siswa dapat memperbarui jurnal lokal dan mengulang validasi', () async {
     final journal = await JurnalService.simpanLokal(
       userId: 7,
       studentName: 'Siswa Uji',
       classId: 3,
       className: 'RPL',
       date: DateTime(2026, 10, 20),
-      activity: 'Mencatat hasil pekerjaan',
+      activity: 'Catatan lama',
       photoBytes: Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]),
-      photoName: 'kegiatan.jpg',
+      photoName: 'lama.jpg',
     );
-    ApiConfig.client = MockClient(
-      (_) async => http.Response(
-        jsonEncode({'status': false, 'pesan': 'Kelas tidak valid.'}),
-        400,
-      ),
+    await JurnalService.ubahJurnal(
+      userId: 7,
+      jurnal: journal,
+      date: DateTime(2026, 10, 21),
+      activity: 'Catatan diperbarui',
     );
 
-    final syncService = JurnalSyncService(
-      repository: repository,
-      photoStorage: photoStorage,
-    );
-    expect(await syncService.syncForUser(userId: 7, token: 'test-token'), 0);
-
-    expect(
-      await JurnalService.statusSinkronisasi(
-        userId: 7,
-        localId: journal.localId!,
-      ),
-      'failed',
-    );
-    final localJournals = await repository.jurnalSiswa(7);
-    final db = await database.database;
-    final outbox = await db.query(
-      'sync_outbox',
-      where: 'operation_id = ?',
-      whereArgs: [journal.localId],
-    );
-    expect(localJournals, hasLength(1));
-    expect(await File(journal.imagePath!).exists(), isTrue);
-    expect(outbox.single['status'], 'failed');
+    final updated = (await JurnalService.muatJurnalSiswaLokal(7)).single;
+    expect(updated.activity, 'Catatan diperbarui');
+    expect(updated.date, '21 Oktober 2026');
+    expect(updated.status, 'Pending');
+    expect(await File(updated.imagePath!).exists(), isTrue);
   });
 }

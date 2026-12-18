@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -7,40 +8,169 @@ import 'package:flutter_application_1/main.dart';
 import 'package:flutter_application_1/models/jurnal_model.dart';
 import 'package:flutter_application_1/models/user_model.dart';
 import 'package:flutter_application_1/services/foto_profil_service.dart';
+import 'package:flutter_application_1/services/admin_data_service.dart';
+import 'package:flutter_application_1/services/local_persistence_sqlite.dart';
+import 'package:flutter_application_1/services/offline_profile_photo_repository.dart';
+import 'package:flutter_application_1/services/jurnal_photo_storage.dart';
 import 'package:flutter_application_1/screens/guru/validasi_jurnal.dart';
 import 'package:flutter_application_1/screens/siswa/tambah_jurnal.dart';
-import 'package:flutter_application_1/services/api_config.dart';
 import 'package:flutter_application_1/services/jadwal_pkl_service.dart';
 import 'package:flutter_application_1/services/jurnal_service.dart';
-import 'package:flutter_application_1/services/jurnal_sync_service.dart';
 import 'package:flutter_application_1/services/offline_journal_repository.dart';
 import 'package:flutter_application_1/services/offline_auth_service.dart';
-
-import 'support/fake_pkltrack_api.dart';
-import 'support/offline_auth_test_support.dart';
+import 'package:path/path.dart' as path;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   late OfflineAuthService originalOfflineAuthService;
-  late JurnalSyncService originalJurnalSyncService;
+  late Directory temporaryDirectory;
+  late LocalDatabase database;
+  late OfflineJournalRepository journalRepository;
 
   setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
     originalOfflineAuthService = OfflineAuthService.instance;
-    originalJurnalSyncService = JurnalSyncService.instance;
   });
-  setUp(() {
-    ApiConfig.client = FakePklTrackApi().createClient();
-    OfflineAuthService.instance = createApiOnlyOfflineAuthService();
-    final journalRepository = _EmptyOfflineJournalRepository();
-    JurnalService.localRepositoryForTesting = journalRepository;
-    JurnalSyncService.instanceForTesting = JurnalSyncService(
-      repository: journalRepository,
+  setUp(() async {
+    temporaryDirectory = await Directory.systemTemp.createTemp(
+      'pkltrack-widget-test-',
     );
+    database = LocalDatabase.forTesting(
+      factory: databaseFactoryFfi,
+      databasePath: path.join(temporaryDirectory.path, 'test.db'),
+    );
+    await database.database;
+    OfflineAuthService.instance = OfflineAuthService(
+      database: database,
+      secureStore: _MemorySecureStore(),
+      platformSupportsOfflineLogin: () => true,
+      passwordHasher: _testHasher,
+    );
+    final auth = OfflineAuthService.instance;
+    final rplId = await auth.createLocalClass('RPL');
+    final tkjId = await auth.createLocalClass('TKJ');
+    await auth.registerLocalAccount(
+      name: 'Siswa',
+      username: 'siswa',
+      email: 'siswa@example.test',
+      password: '123456',
+      role: 'siswa',
+    );
+    await auth.registerLocalAccount(
+      name: 'Guru',
+      username: 'guru',
+      email: 'guru@example.test',
+      password: 'guru123',
+      role: 'guru',
+    );
+    await auth.registerLocalAccount(
+      name: 'Admin PKL',
+      username: 'admin',
+      email: 'admin@example.test',
+      password: 'admin123',
+      role: 'admin',
+      allowAdmin: true,
+    );
+    await auth.registerLocalAccount(
+      name: 'Siswa RPL 1',
+      username: 'siswa.rpl1',
+      email: 'siswa.rpl1@example.test',
+      password: '123456',
+      role: 'siswa',
+      classId: rplId,
+    );
+    await auth.registerLocalAccount(
+      name: 'Siswa RPL 2',
+      username: 'siswa.rpl2',
+      email: 'siswa.rpl2@example.test',
+      password: '123456',
+      role: 'siswa',
+      classId: rplId,
+    );
+    await auth.registerLocalAccount(
+      name: 'Siswa TKJ 1',
+      username: 'siswa.tkj1',
+      email: 'siswa.tkj1@example.test',
+      password: '123456',
+      role: 'siswa',
+      classId: tkjId,
+    );
+    await auth.registerLocalAccount(
+      name: 'Siswa TKJ 2',
+      username: 'siswa.tkj2',
+      email: 'siswa.tkj2@example.test',
+      password: '123456',
+      role: 'siswa',
+      classId: tkjId,
+    );
+    journalRepository = OfflineJournalRepository(database: database);
+    JurnalService.localRepositoryForTesting = journalRepository;
+    JurnalService.photoStorageForTesting = JurnalPhotoStorage(
+      directoryProvider: () async => temporaryDirectory,
+    );
+    FotoProfilService.repositoryForTesting = OfflineProfilePhotoRepository(
+      database: database,
+    );
+    final journalValues = [
+      (
+        'legacy-1',
+        4,
+        'Siswa RPL 1',
+        'RPL',
+        '2026-09-30',
+        'Membantu pemeriksaan perangkat komputer',
+        'Pending',
+      ),
+      (
+        'legacy-2',
+        5,
+        'Siswa RPL 2',
+        'RPL',
+        '2026-09-29',
+        'Merapikan dokumentasi kegiatan kantor',
+        'Disetujui',
+      ),
+      (
+        'legacy-3',
+        6,
+        'Siswa TKJ 1',
+        'TKJ',
+        '2026-09-28',
+        'Mempelajari prosedur pelayanan pelanggan',
+        'Ditolak',
+      ),
+    ];
+    for (final item in journalValues) {
+      await (await database.database).insert('local_journals', {
+        'local_id': item.$1,
+        'owner_user_id': item.$2,
+        'validation_teacher_id': null,
+        'tanggal': item.$5,
+        'kegiatan': item.$6,
+        'status': item.$7,
+        'student_name': item.$3,
+        'class_name': item.$4,
+        'image_path': null,
+        'image_bytes_base64': null,
+        'komentar': '',
+        'validated_at': null,
+        'source': 'device',
+        'sync_state': 'local',
+        'legacy_json': null,
+      });
+    }
+    await AdminDataService.initialize(database: database);
+    await JurnalService.initialize();
   });
-  tearDown(() {
-    ApiConfig.resetClient();
+  tearDown(() async {
     OfflineAuthService.instance = originalOfflineAuthService;
     JurnalService.localRepositoryForTesting = OfflineJournalRepository.instance;
-    JurnalSyncService.instanceForTesting = originalJurnalSyncService;
+    JurnalService.photoStorageForTesting = JurnalPhotoStorage.instance;
+    FotoProfilService.repositoryForTesting =
+        OfflineProfilePhotoRepository.instance;
+    await database.close();
+    await temporaryDirectory.delete(recursive: true);
   });
   test('jadwal pengisian berlaku Senin sampai Jumat', () {
     expect(JadwalPklService.isHariWajib(DateTime(2026, 10, 5)), isTrue);
@@ -89,7 +219,7 @@ void main() {
     expect(JadwalPklService.parseTanggalJurnal('31 Februari 2026'), isNull);
   });
 
-  testWidgets('form jurnal memuat kelas akun siswa melalui API', (
+  testWidgets('form jurnal memuat kelas akun siswa dari SQLite', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
@@ -107,7 +237,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntilVisible(tester, find.text('RPL'));
 
     final classDropdown = find.byType(DropdownButtonFormField<int>);
     expect(classDropdown, findsOneWidget);
@@ -133,7 +263,10 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntilVisible(
+      tester,
+      find.textContaining(DateTime.now().year.toString()),
+    );
 
     expect(find.text('Pilih tanggal kegiatan'), findsNothing);
     expect(find.textContaining(DateTime.now().year.toString()), findsOneWidget);
@@ -155,7 +288,10 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntilVisible(
+      tester,
+      find.text('Kelas akun belum ditetapkan. Hubungi Admin.'),
+    );
 
     expect(
       find.text('Kelas akun belum ditetapkan. Hubungi Admin.'),
@@ -217,7 +353,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'siswa');
     await tester.enterText(find.byType(TextField).at(1), '123456');
     await tester.tap(find.text('LOGIN'));
-    await tester.pumpAndSettle();
+    await _pumpUntilVisible(tester, find.text('Halo, Siswa!'));
 
     expect(find.text('Halo, Siswa!'), findsOneWidget);
     expect(find.text('Progress Jurnal'), findsOneWidget);
@@ -233,9 +369,9 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'siswa');
     await tester.enterText(find.byType(TextField).at(1), 'salah');
     await tester.tap(find.text('LOGIN'));
-    await tester.pump();
+    await _pumpUntilVisible(tester, find.text('Username atau password salah.'));
 
-    expect(find.text('Username atau password salah'), findsOneWidget);
+    expect(find.text('Username atau password salah.'), findsOneWidget);
     expect(find.text('Halo, Siswa!'), findsNothing);
   });
 
@@ -247,7 +383,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'siswa');
     await tester.enterText(find.byType(TextField).at(1), '123456');
     await tester.tap(find.text('LOGIN'));
-    await tester.pumpAndSettle();
+    await _pumpUntilVisible(tester, find.text('Halo, Siswa!'));
 
     await tester.tap(find.byTooltip('Profil Siswa'));
     await tester.pumpAndSettle();
@@ -281,7 +417,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'siswa');
     await tester.enterText(find.byType(TextField).at(1), '123456');
     await tester.tap(find.text('LOGIN'));
-    await tester.pumpAndSettle();
+    await _pumpUntilVisible(tester, find.text('Halo, Siswa!'));
     FotoProfilService.fotoBytes.value = photoBytes;
     await tester.pump();
     addTearDown(() {
@@ -586,7 +722,20 @@ void main() {
     ]) {
       await tester.ensureVisible(find.text(menu.$1).first);
       await tester.tap(find.text(menu.$1).first);
-      await tester.pumpAndSettle();
+      switch (menu.$1) {
+        case 'Kelola User':
+          await _pumpUntilVisible(tester, find.text('Tambah User'));
+          break;
+        case 'Kelola Kelas':
+          await _pumpUntilGone(tester, find.byType(CircularProgressIndicator));
+          break;
+        case 'Data Jurnal':
+          await _pumpUntilVisible(tester, find.text('Siswa RPL 1'));
+          break;
+        default:
+          await tester.pumpAndSettle();
+          break;
+      }
       expect(find.text(menu.$2), findsWidgets);
       if (menu.$1 == 'Data Jurnal') {
         expect(find.text('Setujui'), findsNothing);
@@ -595,7 +744,7 @@ void main() {
         expect(find.text('Lihat & Validasi'), findsNothing);
       }
 
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
     }
 
@@ -623,7 +772,7 @@ void main() {
     expect(find.text('Cetak Laporan'), findsOneWidget);
     expect(find.text('Export PDF'), findsOneWidget);
 
-    await tester.pageBack();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Profil'));
     await tester.pumpAndSettle();
@@ -659,7 +808,7 @@ void main() {
     await tester.tap(find.text('Jumlah Guru'));
     await tester.pumpAndSettle();
     expect(find.text('Daftar Guru'), findsOneWidget);
-    expect(find.text('Guru'), findsOneWidget);
+    expect(find.text('Guru'), findsWidgets);
     await tester.tap(find.byTooltip('Tutup'));
     await tester.pumpAndSettle();
 
@@ -700,7 +849,7 @@ void main() {
     await tester.drag(find.byType(ListView).last, const Offset(0, -500));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('approve-journal')));
-    await tester.pumpAndSettle();
+    await _pumpUntilGone(tester, find.byType(ValidasiJurnal));
 
     await tester.drag(find.byType(ListView).first, const Offset(0, 500));
     await tester.pumpAndSettle();
@@ -730,11 +879,11 @@ void main() {
     await tester.tap(find.byTooltip('Profil Guru'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Guru'), findsOneWidget);
+    expect(find.text('Guru'), findsWidgets);
     expect(find.text('Username'), findsOneWidget);
     expect(find.text('guru'), findsOneWidget);
-    expect(find.text('Akun Guru'), findsOneWidget);
-    expect(find.text('Role'), findsOneWidget);
+    expect(find.text('Informasi akun'), findsOneWidget);
+    expect(find.text('Peran'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Keluar dari akun'));
     await tester.pumpAndSettle();
@@ -769,20 +918,53 @@ Future<void> _loginAsGuru(WidgetTester tester) async {
   await tester.enterText(find.byType(TextField).at(0), 'guru');
   await tester.enterText(find.byType(TextField).at(1), 'guru123');
   await tester.tap(find.text('LOGIN'));
-  await tester.pumpAndSettle();
+  await _pumpUntilVisible(tester, find.text('Halo, Guru!'));
 }
 
 Future<void> _loginAsAdmin(WidgetTester tester) async {
   await tester.enterText(find.byType(TextField).at(0), 'admin');
   await tester.enterText(find.byType(TextField).at(1), 'admin123');
   await tester.tap(find.text('LOGIN'));
-  await tester.pumpAndSettle();
+  await _pumpUntilVisible(tester, find.text('Halo, Admin PKL'));
 }
 
-class _EmptyOfflineJournalRepository extends OfflineJournalRepository {
+Future<void> _pumpUntilVisible(WidgetTester tester, Finder finder) async {
+  for (var attempt = 0; attempt < 100; attempt++) {
+    await tester.pump(const Duration(milliseconds: 20));
+    if (finder.evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      return;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
+  fail('Timed out waiting for $finder');
+}
+
+Future<void> _pumpUntilGone(WidgetTester tester, Finder finder) async {
+  for (var attempt = 0; attempt < 100; attempt++) {
+    await tester.pump(const Duration(milliseconds: 20));
+    if (finder.evaluate().isEmpty) {
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      return;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
+  fail('Timed out waiting for $finder to disappear');
+}
+
+Future<List<int>> _testHasher(String password, List<int> salt) async =>
+    utf8.encode('$password:${base64Encode(salt)}');
+
+class _MemorySecureStore implements SecureKeyValueStore {
   @override
-  Future<List<Map<String, Object?>>> jurnalSiswa(int userId) async => [];
+  Future<String?> read(String key) async => null;
 
   @override
-  Future<List<Map<String, Object?>>> antrean({int? userId}) async => [];
+  Future<void> write(String key, String value) async {}
 }

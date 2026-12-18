@@ -86,8 +86,15 @@ void main() {
       final columnNames = columns.map((column) => column['name']).toSet();
       expect(accountsInSqlite, hasLength(3));
       expect(columnNames, isNot(contains('password')));
-      expect(columnNames, isNot(contains('password_hash')));
+      expect(columnNames, contains('password_hash'));
       expect(columnNames, isNot(contains('access_token')));
+      expect(
+        accountsInSqlite.every((account) {
+          return account['password_hash'] is String &&
+              account['password_salt'] is String;
+        }),
+        isTrue,
+      );
       expect(
         secureStore.values.values.any((value) => value.contains('pass-siswa')),
         isFalse,

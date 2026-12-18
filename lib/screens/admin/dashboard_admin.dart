@@ -33,14 +33,7 @@ class _DashboardAdminState extends State<DashboardAdmin> {
   void initState() {
     super.initState();
     unawaited(FotoProfilService.bindUser(widget.user));
-    final token = widget.user.authToken;
-    _usersFuture = token == null || token.isEmpty
-        ? Future.error(
-            const FormatException(
-              'Sesi Admin tidak tersedia. Silakan login kembali.',
-            ),
-          )
-        : AdminUserService.listUsers(token);
+    _usersFuture = AdminUserService.listUsers('');
   }
 
   @override
@@ -192,16 +185,7 @@ class _DashboardAdminState extends State<DashboardAdmin> {
   );
 
   void _openUserManagement(BuildContext context) {
-    final token = widget.user.authToken;
-    if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Sesi Admin tidak tersedia. Silakan login kembali.'),
-        ),
-      );
-      return;
-    }
-    _open(context, KelolaUser(adminToken: token));
+    _open(context, KelolaUser(adminToken: widget.user.authToken ?? ''));
   }
 }
 
